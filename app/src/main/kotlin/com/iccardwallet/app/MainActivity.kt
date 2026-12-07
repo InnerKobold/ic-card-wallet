@@ -1,0 +1,332 @@
+package com.iccardwallet.app
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.nfc.NfcAdapter
+import android.nfc.Tag
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.iccardwallet.app.data.CardRepository
+import com.iccardwallet.app.data.JsonFileCardStorage
+import com.iccardwallet.app.data.SharedPrefsNotificationSettingsStore
+import com.iccardwallet.app.model.IcCardBrand
+import com.iccardwallet.app.nfc.DemoCardFactory
+import com.iccardwallet.app.notifications.AndroidIcCardNotifier
+import com.iccardwallet.app.ui.NfcAvailability
+import com.iccardwallet.app.ui.WalletUiState
+import com.iccardwallet.app.ui.WalletViewModel
+import com.iccardwallet.app.ui.screens.CardDetailScreen
+import com.iccardwallet.app.ui.screens.NotificationSettingsScreen
+import com.iccardwallet.app.ui.screens.ScanCardSheet
+import com.iccardwallet.app.ui.screens.WalletHomeScreen
+import com.iccardwallet.app.ui.theme.ICCardWalletTheme
+import java.io.File
+
+class MainActivity : ComponentActivity() {
+
+    private val repository: CardRepository by lazy {
+        CardRepository(
+            storage = JsonFileCardStorage(File(filesDir, "saved_ic_cards.json"))
+        )
+    }
+
+    private val settingsStore: SharedPrefsNotificationSettingsStore by lazy {
+        SharedPrefsNotificationSettingsStore(applicationContext)
+    }
+
+    private val cardNotifier: AndroidIcCardNotifier by lazy {
+        AndroidIcCardNotifier(applicationContext)
+    }
+
+    private val viewModel: WalletViewModel by viewModels {
+        WalletViewModel.Factory(
+            repository = repository,
+            settingsStore = settingsStore,
+            notifier = cardNotifier,
+        )
+    }
+
+    private var nfcAdapter: NfcAdapter? = null
+
+    private val requestNotificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            viewModel.setHasNotificationPermission(granted)
+            if (!granted) {
+                openAppNotificationSettings()
+            }
+        }
+
+    private val readerCallback = NfcAdapter.ReaderCallback { tag ->
+        runOnUiThread {
+            viewModel.onTagDiscovered(tag)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        nfcAdapter = NfcAdapter.getDefaultAdapter(this)
+        refreshDeviceStatus()
+        handleIntent(intent)
+
+        enableEdgeToEdge()
+        setContent {
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            ICCardWalletTheme {
+                WalletApp(
+                    uiState = uiState,
+                    onOpenScanSheet = viewModel::openScanSheet,
+                    onCloseScanSheet = viewModel::closeScanSheet,
+                    onResetScan = viewModel::resetScanToListening,
+                    onOpenSettings = viewModel::openSettings,
+                    onCloseSettings = viewModel::closeSettings,
+                    onSelectCard = { viewModel.selectCard(it) },
+                    onOpenNfcSettings = ::openNfcSettings,
+                    onRequestOrOpenNotificationPermission = ::requestOrOpenNotificationSettings,
+                    onDemoPresetSelected = viewModel::onDemoPresetSelected,
+                    onDemoRescanCard = viewModel::onDemoRescanCard,
+                    onDraftNicknameChange = viewModel::onDraftNicknameChange,
+                    onDraftBrandChange = viewModel::onDraftBrandChange,
+                    onSaveScannedCard = viewModel::saveCurrentScannedCard,
+                    onUpdateCardDetails = viewModel::updateCardDetails,
+                    onDeleteCard = viewModel::deleteCard,
+                    onTransactionAlertsChange = viewModel::setTransactionAlertsEnabled,
+                    onAutoSaveChange = viewModel::setAutoSaveOnKnownCardScan,
+                    onLowBalanceAlertsChange = viewModel::setLowBalanceAlertsEnabled,
+                    onLowBalanceThresholdChange = viewModel::setLowBalanceThreshold,
+                    onSendTestAlert = viewModel::sendTestAlert,
+                    onConsumeSnackbar = viewModel::consumeSnackbar,
+                )
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshDeviceStatus()
+        val adapter = nfcAdapter
+        if (adapter != null && adapter.isEnabled) {
+            runCatching {
+                adapter.enableReaderMode(
+                    this,
+                    readerCallback,
+                    NfcAdapter.FLAG_READER_NFC_F or NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK,
+                    null,
+                )
+            }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        nfcAdapter?.let { adapter ->
+            runCatching { adapter.disableReaderMode(this) }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun refreshDeviceStatus() {
+        val adapter = nfcAdapter
+        val nfcStatus = when {
+            adapter == null -> NfcAvailability.UNAVAILABLE
+            adapter.isEnabled -> NfcAvailability.AVAILABLE_ENABLED
+            else -> NfcAvailability.AVAILABLE_DISABLED
+        }
+        viewModel.updateNfcAvailability(nfcStatus)
+        viewModel.setHasNotificationPermission(hasNotificationPermission())
+    }
+
+    private fun hasNotificationPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
+    private fun requestOrOpenNotificationSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission()) {
+            if (shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
+                requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        } else {
+            openAppNotificationSettings()
+        }
+    }
+
+    private fun openAppNotificationSettings() {
+        val settingsIntent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        }
+        if (settingsIntent.resolveActivity(packageManager) != null) {
+            startActivity(settingsIntent)
+        }
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        if (intent == null) return
+
+        val notificationCardIdm = intent.getStringExtra(AndroidIcCardNotifier.EXTRA_CARD_IDM)
+        if (!notificationCardIdm.isNullOrBlank()) {
+            viewModel.closeSettings()
+            viewModel.selectCard(notificationCardIdm)
+        }
+
+        if (intent.action != NfcAdapter.ACTION_TECH_DISCOVERED) {
+            return
+        }
+        val tag: Tag? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(NfcAdapter.EXTRA_TAG, Tag::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(NfcAdapter.EXTRA_TAG)
+        }
+        if (tag != null) {
+            viewModel.onTagDiscovered(tag)
+        }
+    }
+
+    private fun openNfcSettings() {
+        val intent = Intent(Settings.ACTION_NFC_SETTINGS)
+        if (intent.resolveActivity(packageManager) != null) {
+            startActivity(intent)
+        } else {
+            startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+        }
+    }
+}
+
+@Composable
+fun WalletApp(
+    uiState: WalletUiState,
+    onOpenScanSheet: () -> Unit,
+    onCloseScanSheet: () -> Unit,
+    onResetScan: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onCloseSettings: () -> Unit,
+    onSelectCard: (String?) -> Unit,
+    onOpenNfcSettings: () -> Unit,
+    onRequestOrOpenNotificationPermission: () -> Unit,
+    onDemoPresetSelected: (DemoCardFactory.DemoPreset) -> Unit,
+    onDemoRescanCard: (String) -> Unit,
+    onDraftNicknameChange: (String) -> Unit,
+    onDraftBrandChange: (IcCardBrand) -> Unit,
+    onSaveScannedCard: () -> Unit,
+    onUpdateCardDetails: (String, String, IcCardBrand) -> Unit,
+    onDeleteCard: (String) -> Unit,
+    onTransactionAlertsChange: (Boolean) -> Unit,
+    onAutoSaveChange: (Boolean) -> Unit,
+    onLowBalanceAlertsChange: (Boolean) -> Unit,
+    onLowBalanceThresholdChange: (Int) -> Unit,
+    onSendTestAlert: () -> Unit,
+    onConsumeSnackbar: () -> Unit,
+) {
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.snackbarMessage) {
+        val message = uiState.snackbarMessage
+        if (message != null) {
+            snackbarHostState.showSnackbar(message)
+            onConsumeSnackbar()
+        }
+    }
+
+    val selectedCard = uiState.selectedCard
+    when {
+        uiState.isSettingsOpen -> {
+            BackHandler {
+                onCloseSettings()
+            }
+            NotificationSettingsScreen(
+                settings = uiState.notificationSettings,
+                hasNotificationPermission = uiState.hasNotificationPermission,
+                snackbarHostState = snackbarHostState,
+                onBack = onCloseSettings,
+                onTransactionAlertsChange = onTransactionAlertsChange,
+                onAutoSaveChange = onAutoSaveChange,
+                onLowBalanceAlertsChange = onLowBalanceAlertsChange,
+                onLowBalanceThresholdChange = onLowBalanceThresholdChange,
+                onRequestPermissionClick = onRequestOrOpenNotificationPermission,
+                onSendTestAlertClick = onSendTestAlert,
+            )
+        }
+
+        selectedCard != null -> {
+            BackHandler {
+                onSelectCard(null)
+            }
+            CardDetailScreen(
+                card = selectedCard,
+                nfcAvailability = uiState.nfcAvailability,
+                snackbarHostState = snackbarHostState,
+                onBack = { onSelectCard(null) },
+                onRescanClick = onOpenScanSheet,
+                onSimulateRescanClick = { onDemoRescanCard(selectedCard.idmHex) },
+                onSaveDetails = { nickname, brand ->
+                    onUpdateCardDetails(selectedCard.idmHex, nickname, brand)
+                },
+                onDeleteCard = { onDeleteCard(selectedCard.idmHex) },
+            )
+        }
+
+        else -> {
+            WalletHomeScreen(
+                savedCards = uiState.savedCards,
+                nfcAvailability = uiState.nfcAvailability,
+                hasNotificationPermission = uiState.hasNotificationPermission,
+                transactionAlertsEnabled = uiState.notificationSettings.transactionAlertsEnabled,
+                snackbarHostState = snackbarHostState,
+                onScanClick = onOpenScanSheet,
+                onDemoClick = { onDemoPresetSelected(DemoCardFactory.DemoPreset.SUICA) },
+                onNfcStatusClick = {
+                    if (uiState.nfcAvailability == NfcAvailability.AVAILABLE_DISABLED) {
+                        onOpenNfcSettings()
+                    } else {
+                        onOpenScanSheet()
+                    }
+                },
+                onOpenSettingsClick = onOpenSettings,
+                onRequestNotificationPermission = onRequestOrOpenNotificationPermission,
+                onCardClick = { card -> onSelectCard(card.idmHex) },
+            )
+        }
+    }
+
+    if (uiState.isScanSheetOpen) {
+        ScanCardSheet(
+            scanState = uiState.scanState,
+            nfcAvailability = uiState.nfcAvailability,
+            onDismiss = onCloseScanSheet,
+            onOpenNfcSettings = onOpenNfcSettings,
+            onDemoPresetSelected = onDemoPresetSelected,
+            onDraftNicknameChange = onDraftNicknameChange,
+            onDraftBrandChange = onDraftBrandChange,
+            onSaveCard = onSaveScannedCard,
+            onScanAnother = onResetScan,
+        )
+    }
+}
