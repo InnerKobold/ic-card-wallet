@@ -52,5 +52,5 @@ Then build the R8-minified APK and AAB:
 ```
 
 Outputs are generated at:
-- `app/build/outputs/apk/release/ICCardWallet-v1.1.0-release.apk`
-- `app/build/outputs/bundle/release/ICCardWallet-v1.1.0-release.aab`
+- `app/build/outputs/apk/release/ICCardWallet-v1.1.1-release.apk`
+- `app/build/outputs/bundle/release/ICCardWallet-v1.1.1-release.aab`

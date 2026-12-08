@@ -20,12 +20,12 @@ android {
     applicationId = "com.iccardwallet.app"
     minSdk = 26
     targetSdk = 37
-    versionCode = 2
-    versionName = "1.1.0"
+    versionCode = 3
+    versionName = "1.1.1"
   }
 
   base {
-    archivesName.set("ICCardWallet-v1.1.0")
+    archivesName.set("ICCardWallet-v1.1.1")
   }
 
   signingConfigs {
