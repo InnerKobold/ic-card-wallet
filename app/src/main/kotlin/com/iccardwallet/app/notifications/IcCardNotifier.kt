@@ -13,15 +13,18 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.iccardwallet.app.MainActivity
 import com.iccardwallet.app.R
+import com.iccardwallet.app.model.SavedIcCard
 
 interface CardAlertNotifier {
     fun notifyPlan(plan: NotificationPlan): Int
     fun sendTestTransactionAlert(): Boolean
+    fun sendTestRescanReminder(cards: List<SavedIcCard>): Boolean
 }
 
 class NoOpCardAlertNotifier : CardAlertNotifier {
     override fun notifyPlan(plan: NotificationPlan): Int = 0
     override fun sendTestTransactionAlert(): Boolean = true
+    override fun sendTestRescanReminder(cards: List<SavedIcCard>): Boolean = true
 }
 
 class AndroidIcCardNotifier(private val context: Context) : CardAlertNotifier {
@@ -46,7 +49,7 @@ class AndroidIcCardNotifier(private val context: Context) : CardAlertNotifier {
                 AlertChannel.LOW_BALANCE -> CHANNEL_LOW_BALANCE
             }
             val builder = NotificationCompat.Builder(appContext, channelId)
-                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setSmallIcon(R.drawable.ic_stat_ic_card)
                 .setContentTitle(message.title)
                 .setContentText(message.body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(message.body))
@@ -72,7 +75,7 @@ class AndroidIcCardNotifier(private val context: Context) : CardAlertNotifier {
             summary.inboxLines.forEach { inboxStyle.addLine(it) }
 
             val summaryBuilder = NotificationCompat.Builder(appContext, CHANNEL_TRANSACTIONS)
-                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setSmallIcon(R.drawable.ic_stat_ic_card)
                 .setContentTitle(summary.title)
                 .setContentText(summary.body)
                 .setStyle(inboxStyle)
@@ -95,7 +98,7 @@ class AndroidIcCardNotifier(private val context: Context) : CardAlertNotifier {
 
         val manager = NotificationManagerCompat.from(appContext)
         val builder = NotificationCompat.Builder(appContext, CHANNEL_TRANSACTIONS)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_ic_card)
             .setContentTitle("Tokyo Suica • -¥210")
             .setContentText("Train Fare · Tokyo -> Shinjuku • Balance ¥2,630")
             .setStyle(
@@ -107,6 +110,24 @@ class AndroidIcCardNotifier(private val context: Context) : CardAlertNotifier {
             .setContentIntent(createCardPendingIntent(null))
 
         return safeNotify(manager, TEST_NOTIFICATION_ID, builder)
+    }
+
+    override fun sendTestRescanReminder(cards: List<SavedIcCard>): Boolean {
+        if (!hasNotificationPermission()) return false
+        ensureChannels()
+
+        val message = RescanReminderLogic.buildRescanReminderMessage(cards)
+        val manager = NotificationManagerCompat.from(appContext)
+        val builder = NotificationCompat.Builder(appContext, CHANNEL_REMINDERS)
+            .setSmallIcon(R.drawable.ic_stat_ic_card)
+            .setContentTitle(message.title)
+            .setContentText(message.body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message.body))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setContentIntent(createOpenScanPendingIntent())
+
+        return safeNotify(manager, TEST_REMINDER_ID, builder)
     }
 
     private fun safeNotify(
@@ -149,6 +170,19 @@ class AndroidIcCardNotifier(private val context: Context) : CardAlertNotifier {
         )
     }
 
+    private fun createOpenScanPendingIntent(): PendingIntent {
+        val intent = Intent(appContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_OPEN_SCAN, true)
+        }
+        return PendingIntent.getActivity(
+            appContext,
+            2002,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
     private fun ensureChannels() {
         val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             ?: return
@@ -169,14 +203,26 @@ class AndroidIcCardNotifier(private val context: Context) : CardAlertNotifier {
             description = "Warns when a scanned IC card drops below your chosen balance threshold."
         }
 
+        val reminderChannel = NotificationChannel(
+            CHANNEL_REMINDERS,
+            "Rescan Reminders",
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            description = "Periodic reminders to tap your Japanese IC card and sync recent trips."
+        }
+
         manager.createNotificationChannel(txChannel)
         manager.createNotificationChannel(lowBalanceChannel)
+        manager.createNotificationChannel(reminderChannel)
     }
 
     companion object {
         const val CHANNEL_TRANSACTIONS = "ic_transactions"
         const val CHANNEL_LOW_BALANCE = "ic_low_balance"
+        const val CHANNEL_REMINDERS = "ic_reminders"
         const val EXTRA_CARD_IDM = "extra_card_idm"
+        const val EXTRA_OPEN_SCAN = "extra_open_scan"
         private const val TEST_NOTIFICATION_ID = 9001
+        private const val TEST_REMINDER_ID = 9002
     }
 }

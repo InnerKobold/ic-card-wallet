@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -14,16 +15,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.iccardwallet.app.data.NotificationSettings
+import com.iccardwallet.app.notifications.RescanReminderLogic
 import com.iccardwallet.app.ui.components.OneUiActionRow
 import com.iccardwallet.app.ui.components.OneUiCollapsingScaffold
 import com.iccardwallet.app.ui.components.OneUiGroupCard
@@ -32,6 +38,7 @@ import com.iccardwallet.app.ui.components.OneUiSectionHeader
 import com.iccardwallet.app.ui.components.OneUiSwitchRow
 import com.iccardwallet.app.ui.components.formatYen
 import com.iccardwallet.app.ui.theme.ICCardWalletTheme
+import kotlin.math.roundToInt
 
 private val THRESHOLD_OPTIONS = listOf(300, 500, 1000, 2000)
 
@@ -46,13 +53,16 @@ fun NotificationSettingsScreen(
     onAutoSaveChange: (Boolean) -> Unit,
     onLowBalanceAlertsChange: (Boolean) -> Unit,
     onLowBalanceThresholdChange: (Int) -> Unit,
+    onRescanReminderChange: (Boolean) -> Unit,
+    onRescanIntervalHoursChange: (Int) -> Unit,
     onRequestPermissionClick: () -> Unit,
     onSendTestAlertClick: () -> Unit,
+    onSendTestReminderClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     OneUiCollapsingScaffold(
         title = "Alerts & scanning",
-        subtitle = "Notifications on card scan",
+        subtitle = "Notifications & rescan reminders",
         onNavigateBack = onBack,
         snackbarHostState = snackbarHostState,
         modifier = modifier,
@@ -80,6 +90,94 @@ fun NotificationSettingsScreen(
                         checked = settings.autoSaveOnKnownCardScan,
                         onCheckedChange = onAutoSaveChange,
                     )
+                }
+            }
+
+            item(key = "rescan_reminders_section") {
+                OneUiSectionHeader(title = "Rescan reminders")
+                OneUiGroupCard {
+                    OneUiSwitchRow(
+                        title = "Remind me to rescan",
+                        subtitle = if (settings.rescanReminderEnabled) {
+                            "${RescanReminderLogic.formatReminderInterval(settings.rescanReminderIntervalHours)} • keeps your 20-entry card buffer synced"
+                        } else {
+                            "Off — tap to get periodic reminders to scan your card"
+                        },
+                        checked = settings.rescanReminderEnabled,
+                        onCheckedChange = onRescanReminderChange,
+                    )
+                    OneUiInsetDivider()
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Reminder frequency",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = RescanReminderLogic.formatReminderInterval(settings.rescanReminderIntervalHours),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (settings.rescanReminderEnabled) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            RescanReminderLogic.PRESET_INTERVAL_HOURS.forEach { hours ->
+                                FilterChip(
+                                    selected = settings.rescanReminderIntervalHours == hours,
+                                    enabled = settings.rescanReminderEnabled,
+                                    onClick = { onRescanIntervalHoursChange(hours) },
+                                    shape = RoundedCornerShape(50),
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    ),
+                                    label = { Text(RescanReminderLogic.formatPresetShortLabel(hours)) },
+                                )
+                            }
+                        }
+
+                        Slider(
+                            value = settings.rescanReminderIntervalHours.toFloat(),
+                            onValueChange = { value ->
+                                onRescanIntervalHoursChange(value.roundToInt())
+                            },
+                            valueRange = RescanReminderLogic.MIN_INTERVAL_HOURS.toFloat()..RescanReminderLogic.MAX_INTERVAL_HOURS.toFloat(),
+                            enabled = settings.rescanReminderEnabled,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "1 hour",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = "7 days (168h)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -134,7 +232,7 @@ fun NotificationSettingsScreen(
                         subtitle = if (hasNotificationPermission) {
                             "Allowed — tap to open Android notification settings"
                         } else {
-                            "Not granted — tap to allow transaction alerts"
+                            "Not granted — tap to allow transaction & reminder alerts"
                         },
                         trailingText = if (hasNotificationPermission) "Allowed" else "Allow",
                         leadingIcon = Icons.Rounded.NotificationsActive,
@@ -148,6 +246,14 @@ fun NotificationSettingsScreen(
                         leadingIcon = Icons.AutoMirrored.Rounded.Send,
                         showChevron = true,
                         onClick = onSendTestAlertClick,
+                    )
+                    OneUiInsetDivider(startIndent = 72.dp)
+                    OneUiActionRow(
+                        title = "Send test rescan reminder",
+                        subtitle = "Preview your periodic card scan reminder",
+                        leadingIcon = Icons.Rounded.Schedule,
+                        showChevron = true,
+                        onClick = onSendTestReminderClick,
                     )
                 }
             }
@@ -171,7 +277,7 @@ fun NotificationSettingsScreen(
 private fun NotificationSettingsLightPreview() {
     ICCardWalletTheme(darkTheme = false) {
         NotificationSettingsScreen(
-            settings = NotificationSettings(),
+            settings = NotificationSettings(rescanReminderEnabled = true, rescanReminderIntervalHours = 24),
             hasNotificationPermission = true,
             snackbarHostState = SnackbarHostState(),
             onBack = {},
@@ -179,8 +285,11 @@ private fun NotificationSettingsLightPreview() {
             onAutoSaveChange = {},
             onLowBalanceAlertsChange = {},
             onLowBalanceThresholdChange = {},
+            onRescanReminderChange = {},
+            onRescanIntervalHoursChange = {},
             onRequestPermissionClick = {},
             onSendTestAlertClick = {},
+            onSendTestReminderClick = {},
         )
     }
 }
@@ -190,7 +299,11 @@ private fun NotificationSettingsLightPreview() {
 private fun NotificationSettingsDarkPreview() {
     ICCardWalletTheme(darkTheme = true) {
         NotificationSettingsScreen(
-            settings = NotificationSettings(lowBalanceThresholdYen = 1000),
+            settings = NotificationSettings(
+                lowBalanceThresholdYen = 1000,
+                rescanReminderEnabled = true,
+                rescanReminderIntervalHours = 12,
+            ),
             hasNotificationPermission = false,
             snackbarHostState = SnackbarHostState(),
             onBack = {},
@@ -198,8 +311,11 @@ private fun NotificationSettingsDarkPreview() {
             onAutoSaveChange = {},
             onLowBalanceAlertsChange = {},
             onLowBalanceThresholdChange = {},
+            onRescanReminderChange = {},
+            onRescanIntervalHoursChange = {},
             onRequestPermissionClick = {},
             onSendTestAlertClick = {},
+            onSendTestReminderClick = {},
         )
     }
 }

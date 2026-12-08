@@ -8,6 +8,10 @@
 -keep enum com.iccardwallet.app.model.IcCardBrand
 -keep enum com.iccardwallet.app.model.TransactionCategory
 
+# Keep WorkManager worker and AppWidget receiver/config classes intact under R8
+-keep class com.iccardwallet.app.notifications.RescanReminderWorker { *; }
+-keep class com.iccardwallet.app.widget.** { *; }
+
 # Preserve line numbers and source file names for readable crash stack traces
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile

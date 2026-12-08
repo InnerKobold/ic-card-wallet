@@ -20,8 +20,12 @@ android {
     applicationId = "com.iccardwallet.app"
     minSdk = 26
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = 2
+    versionName = "1.1.0"
+  }
+
+  base {
+    archivesName.set("ICCardWallet-v1.1.0")
   }
 
   signingConfigs {
@@ -74,6 +78,7 @@ dependencies {
   implementation(libs.androidx.core.ktx)
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.activity.compose)
+  implementation(libs.androidx.work.runtime.ktx)
 
   // Arch Components
   implementation(libs.androidx.lifecycle.runtime.compose)

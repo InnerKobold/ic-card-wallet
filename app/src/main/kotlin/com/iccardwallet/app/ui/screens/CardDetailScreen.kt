@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -97,91 +96,14 @@ fun CardDetailScreen(
             }
         },
     ) { scaffoldPadding ->
-        LazyColumn(
+        CardDetailBody(
+            card = card,
+            nfcAvailability = nfcAvailability,
+            onRescanClick = onRescanClick,
+            onSimulateRescanClick = onSimulateRescanClick,
+            bottomPadding = scaffoldPadding.calculateBottomPadding() + 16.dp,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                top = 6.dp,
-                bottom = scaffoldPadding.calculateBottomPadding() + 16.dp,
-            ),
-        ) {
-            item(key = "hero_card") {
-                Box(modifier = Modifier.padding(horizontal = 12.dp)) {
-                    IcCardVisual(
-                        brand = card.brand,
-                        nickname = card.nickname,
-                        balanceYen = card.balanceYen,
-                        maskedIdm = card.maskedIdm(),
-                        subtitleRight = card.regionName(),
-                        isDemo = card.isDemo,
-                    )
-                }
-            }
-
-            item(key = "actions") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    OneUiPillButton(
-                        text = "Re-scan card",
-                        icon = Icons.Rounded.Nfc,
-                        onClick = onRescanClick,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (card.isDemo || nfcAvailability != NfcAvailability.AVAILABLE_ENABLED) {
-                        OneUiSecondaryPillButton(
-                            text = "Simulate trip",
-                            icon = Icons.Rounded.Refresh,
-                            onClick = onSimulateRescanClick,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-            }
-
-            item(key = "metadata") {
-                OneUiSectionHeader(title = "Card details")
-                OneUiGroupCard {
-                    DetailRow(label = "Card type", value = "${card.brand.displayName} (${card.brand.japaneseName})")
-                    OneUiInsetDivider()
-                    DetailRow(label = "Region", value = card.regionName())
-                    OneUiInsetDivider()
-                    DetailRow(label = "FeliCa IDm", value = card.idmHex, isMono = true)
-                    OneUiInsetDivider()
-                    DetailRow(label = "Last scanned", value = formatScanTimestamp(card.lastScannedAtEpochMillis))
-                }
-            }
-
-            item(key = "history_header") {
-                OneUiSectionHeader(title = "Recent activity (${card.transactions.size})")
-            }
-
-            if (card.transactions.isEmpty()) {
-                item(key = "empty_history") {
-                    OneUiGroupCard {
-                        Text(
-                            text = "No transaction records found on this card.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(20.dp),
-                        )
-                    }
-                }
-            } else {
-                item(key = "transactions_group") {
-                    OneUiGroupCard {
-                        card.transactions.forEachIndexed { index, tx ->
-                            TransactionRow(transaction = tx)
-                            if (index < card.transactions.lastIndex) {
-                                OneUiInsetDivider(startIndent = 70.dp)
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        )
     }
 
     if (showEditDialog) {
@@ -197,33 +119,110 @@ fun CardDetailScreen(
     }
 
     if (showDeleteDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeleteDialog = false },
-            shape = RoundedCornerShape(26.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            title = { Text("Remove ${card.nickname}?") },
-            text = {
-                Text("This deletes the saved balance and history snapshot from your phone. You can always scan the physical card again later.")
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDeleteDialog = false
-                        onDeleteCard()
-                    },
-                ) {
-                    Text(
-                        text = "Remove",
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteDialog = false }) {
-                    Text("Cancel")
-                }
+        DeleteCardDialog(
+            cardNickname = card.nickname,
+            onDismiss = { showDeleteDialog = false },
+            onConfirmDelete = {
+                showDeleteDialog = false
+                onDeleteCard()
             },
         )
+    }
+}
+
+@Composable
+fun CardDetailBody(
+    card: SavedIcCard,
+    nfcAvailability: NfcAvailability,
+    onRescanClick: () -> Unit,
+    onSimulateRescanClick: () -> Unit,
+    bottomPadding: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(
+            top = 6.dp,
+            bottom = bottomPadding,
+        ),
+    ) {
+        item(key = "hero_card") {
+            Box(modifier = Modifier.padding(horizontal = 12.dp)) {
+                IcCardVisual(
+                    brand = card.brand,
+                    nickname = card.nickname,
+                    balanceYen = card.balanceYen,
+                    maskedIdm = card.maskedIdm(),
+                    subtitleRight = card.regionName(),
+                    isDemo = card.isDemo,
+                )
+            }
+        }
+
+        item(key = "actions") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OneUiPillButton(
+                    text = "Re-scan card",
+                    icon = Icons.Rounded.Nfc,
+                    onClick = onRescanClick,
+                    modifier = Modifier.weight(1f),
+                )
+                if (card.isDemo || nfcAvailability != NfcAvailability.AVAILABLE_ENABLED) {
+                    OneUiSecondaryPillButton(
+                        text = "Simulate trip",
+                        icon = Icons.Rounded.Refresh,
+                        onClick = onSimulateRescanClick,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
+        item(key = "metadata") {
+            OneUiSectionHeader(title = "Card details")
+            OneUiGroupCard {
+                DetailRow(label = "Card type", value = "${card.brand.displayName} (${card.brand.japaneseName})")
+                OneUiInsetDivider()
+                DetailRow(label = "Region", value = card.regionName())
+                OneUiInsetDivider()
+                DetailRow(label = "FeliCa IDm", value = card.idmHex, isMono = true)
+                OneUiInsetDivider()
+                DetailRow(label = "Last scanned", value = formatScanTimestamp(card.lastScannedAtEpochMillis))
+            }
+        }
+
+        item(key = "history_header") {
+            OneUiSectionHeader(title = "Recent activity (${card.transactions.size})")
+        }
+
+        if (card.transactions.isEmpty()) {
+            item(key = "empty_history") {
+                OneUiGroupCard {
+                    Text(
+                        text = "No transaction records found on this card.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(20.dp),
+                    )
+                }
+            }
+        } else {
+            item(key = "transactions_group") {
+                OneUiGroupCard {
+                    card.transactions.forEachIndexed { index, tx ->
+                        TransactionRow(transaction = tx)
+                        if (index < card.transactions.lastIndex) {
+                            OneUiInsetDivider(startIndent = 70.dp)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -256,7 +255,7 @@ private fun DetailRow(
 }
 
 @Composable
-private fun EditCardDialog(
+fun EditCardDialog(
     initialNickname: String,
     initialBrand: IcCardBrand,
     onDismiss: () -> Unit,
@@ -314,6 +313,36 @@ private fun EditCardDialog(
                 shape = RoundedCornerShape(50),
             ) {
                 Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
+}
+
+@Composable
+fun DeleteCardDialog(
+    cardNickname: String,
+    onDismiss: () -> Unit,
+    onConfirmDelete: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(26.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        title = { Text("Remove $cardNickname?") },
+        text = {
+            Text("This deletes the saved balance and history snapshot from your phone. You can always scan the physical card again later.")
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirmDelete) {
+                Text(
+                    text = "Remove",
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
         },
         dismissButton = {

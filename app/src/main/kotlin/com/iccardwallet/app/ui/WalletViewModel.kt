@@ -16,6 +16,9 @@ import com.iccardwallet.app.nfc.DemoCardFactory
 import com.iccardwallet.app.nfc.NfcFelicaReader
 import com.iccardwallet.app.notifications.CardAlertNotifier
 import com.iccardwallet.app.notifications.NoOpCardAlertNotifier
+import com.iccardwallet.app.notifications.NoOpReminderScheduler
+import com.iccardwallet.app.notifications.ReminderScheduler
+import com.iccardwallet.app.notifications.RescanReminderLogic
 import com.iccardwallet.app.notifications.TransactionDiff
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -68,27 +71,35 @@ class WalletViewModel(
     private val repository: CardRepository,
     private val settingsStore: NotificationSettingsStore = InMemoryNotificationSettingsStore(),
     private val notifier: CardAlertNotifier = NoOpCardAlertNotifier(),
+    private val reminderScheduler: ReminderScheduler = NoOpReminderScheduler(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
         WalletUiState(
             savedCards = repository.cards.value,
+            selectedCardIdm = repository.cards.value.singleOrNull()?.idmHex,
             notificationSettings = settingsStore.load(),
         )
     )
     val uiState: StateFlow<WalletUiState> = _uiState.asStateFlow()
 
     init {
+        reminderScheduler.syncSchedule(_uiState.value.notificationSettings)
         viewModelScope.launch {
             repository.cards.collect { cards ->
                 _uiState.update { state ->
-                    val stillExists = state.selectedCardIdm?.let { idm ->
+                    val currentSelectedExists = state.selectedCardIdm?.let { idm ->
                         cards.any { it.idmHex.equals(idm, ignoreCase = true) }
                     } ?: false
+                    val nextSelected = when {
+                        currentSelectedExists -> state.selectedCardIdm
+                        cards.size == 1 -> cards.first().idmHex
+                        else -> null
+                    }
                     state.copy(
                         savedCards = cards,
-                        selectedCardIdm = if (stillExists) state.selectedCardIdm else null,
+                        selectedCardIdm = nextSelected,
                     )
                 }
             }
@@ -349,6 +360,17 @@ class WalletViewModel(
         updateSettings { it.copy(lowBalanceThresholdYen = thresholdYen) }
     }
 
+    fun setRescanReminderEnabled(enabled: Boolean) {
+        val next = updateSettings { it.copy(rescanReminderEnabled = enabled) }
+        reminderScheduler.syncSchedule(next)
+    }
+
+    fun setRescanReminderIntervalHours(hours: Int) {
+        val clamped = RescanReminderLogic.clampReminderHours(hours)
+        val next = updateSettings { it.copy(rescanReminderIntervalHours = clamped) }
+        reminderScheduler.syncSchedule(next)
+    }
+
     fun sendTestAlert() {
         val sent = notifier.sendTestTransactionAlert()
         _uiState.update {
@@ -362,16 +384,31 @@ class WalletViewModel(
         }
     }
 
-    private fun updateSettings(transform: (NotificationSettings) -> NotificationSettings) {
+    fun sendTestRescanReminder() {
+        val sent = notifier.sendTestRescanReminder(_uiState.value.savedCards)
+        _uiState.update {
+            it.copy(
+                snackbarMessage = if (sent) {
+                    "Test rescan reminder sent"
+                } else {
+                    "Enable notification permission to receive reminders"
+                }
+            )
+        }
+    }
+
+    private fun updateSettings(transform: (NotificationSettings) -> NotificationSettings): NotificationSettings {
         val next = transform(_uiState.value.notificationSettings)
         settingsStore.save(next)
         _uiState.update { it.copy(notificationSettings = next) }
+        return next
     }
 
     class Factory(
         private val repository: CardRepository,
         private val settingsStore: NotificationSettingsStore,
         private val notifier: CardAlertNotifier,
+        private val reminderScheduler: ReminderScheduler,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -380,6 +417,7 @@ class WalletViewModel(
                     repository = repository,
                     settingsStore = settingsStore,
                     notifier = notifier,
+                    reminderScheduler = reminderScheduler,
                 ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

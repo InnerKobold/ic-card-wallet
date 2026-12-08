@@ -14,11 +14,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.iccardwallet.app.data.CardRepository
@@ -27,21 +31,25 @@ import com.iccardwallet.app.data.SharedPrefsNotificationSettingsStore
 import com.iccardwallet.app.model.IcCardBrand
 import com.iccardwallet.app.nfc.DemoCardFactory
 import com.iccardwallet.app.notifications.AndroidIcCardNotifier
+import com.iccardwallet.app.notifications.WorkManagerReminderScheduler
 import com.iccardwallet.app.ui.NfcAvailability
 import com.iccardwallet.app.ui.WalletUiState
 import com.iccardwallet.app.ui.WalletViewModel
 import com.iccardwallet.app.ui.screens.CardDetailScreen
+import com.iccardwallet.app.ui.screens.FoldableWalletScreen
 import com.iccardwallet.app.ui.screens.NotificationSettingsScreen
 import com.iccardwallet.app.ui.screens.ScanCardSheet
 import com.iccardwallet.app.ui.screens.WalletHomeScreen
 import com.iccardwallet.app.ui.theme.ICCardWalletTheme
+import com.iccardwallet.app.widget.IcCardWidgetProvider
 import java.io.File
 
 class MainActivity : ComponentActivity() {
 
     private val repository: CardRepository by lazy {
         CardRepository(
-            storage = JsonFileCardStorage(File(filesDir, "saved_ic_cards.json"))
+            storage = JsonFileCardStorage(File(filesDir, "saved_ic_cards.json")),
+            onCardsChanged = { IcCardWidgetProvider.updateAllWidgets(applicationContext) },
         )
     }
 
@@ -53,11 +61,16 @@ class MainActivity : ComponentActivity() {
         AndroidIcCardNotifier(applicationContext)
     }
 
+    private val reminderScheduler: WorkManagerReminderScheduler by lazy {
+        WorkManagerReminderScheduler(applicationContext)
+    }
+
     private val viewModel: WalletViewModel by viewModels {
         WalletViewModel.Factory(
             repository = repository,
             settingsStore = settingsStore,
             notifier = cardNotifier,
+            reminderScheduler = reminderScheduler,
         )
     }
 
@@ -108,7 +121,10 @@ class MainActivity : ComponentActivity() {
                     onAutoSaveChange = viewModel::setAutoSaveOnKnownCardScan,
                     onLowBalanceAlertsChange = viewModel::setLowBalanceAlertsEnabled,
                     onLowBalanceThresholdChange = viewModel::setLowBalanceThreshold,
+                    onRescanReminderChange = viewModel::setRescanReminderEnabled,
+                    onRescanIntervalHoursChange = viewModel::setRescanReminderIntervalHours,
                     onSendTestAlert = viewModel::sendTestAlert,
+                    onSendTestReminder = viewModel::sendTestRescanReminder,
                     onConsumeSnackbar = viewModel::consumeSnackbar,
                 )
             }
@@ -168,11 +184,7 @@ class MainActivity : ComponentActivity() {
 
     private fun requestOrOpenNotificationSettings() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission()) {
-            if (shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
-                requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            } else {
-                requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
+            requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
             openAppNotificationSettings()
         }
@@ -189,6 +201,11 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
+
+        if (intent.getBooleanExtra(AndroidIcCardNotifier.EXTRA_OPEN_SCAN, false)) {
+            viewModel.closeSettings()
+            viewModel.openScanSheet()
+        }
 
         val notificationCardIdm = intent.getStringExtra(AndroidIcCardNotifier.EXTRA_CARD_IDM)
         if (!notificationCardIdm.isNullOrBlank()) {
@@ -242,7 +259,10 @@ fun WalletApp(
     onAutoSaveChange: (Boolean) -> Unit,
     onLowBalanceAlertsChange: (Boolean) -> Unit,
     onLowBalanceThresholdChange: (Int) -> Unit,
+    onRescanReminderChange: (Boolean) -> Unit,
+    onRescanIntervalHoursChange: (Int) -> Unit,
     onSendTestAlert: () -> Unit,
+    onSendTestReminder: () -> Unit,
     onConsumeSnackbar: () -> Unit,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -255,64 +275,99 @@ fun WalletApp(
         }
     }
 
-    val selectedCard = uiState.selectedCard
-    when {
-        uiState.isSettingsOpen -> {
-            BackHandler {
-                onCloseSettings()
-            }
-            NotificationSettingsScreen(
-                settings = uiState.notificationSettings,
-                hasNotificationPermission = uiState.hasNotificationPermission,
-                snackbarHostState = snackbarHostState,
-                onBack = onCloseSettings,
-                onTransactionAlertsChange = onTransactionAlertsChange,
-                onAutoSaveChange = onAutoSaveChange,
-                onLowBalanceAlertsChange = onLowBalanceAlertsChange,
-                onLowBalanceThresholdChange = onLowBalanceThresholdChange,
-                onRequestPermissionClick = onRequestOrOpenNotificationPermission,
-                onSendTestAlertClick = onSendTestAlert,
-            )
-        }
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isTwoPane = maxWidth >= 600.dp
+        val selectedCard = uiState.selectedCard
 
-        selectedCard != null -> {
-            BackHandler {
-                onSelectCard(null)
+        when {
+            uiState.isSettingsOpen -> {
+                BackHandler {
+                    onCloseSettings()
+                }
+                NotificationSettingsScreen(
+                    settings = uiState.notificationSettings,
+                    hasNotificationPermission = uiState.hasNotificationPermission,
+                    snackbarHostState = snackbarHostState,
+                    onBack = onCloseSettings,
+                    onTransactionAlertsChange = onTransactionAlertsChange,
+                    onAutoSaveChange = onAutoSaveChange,
+                    onLowBalanceAlertsChange = onLowBalanceAlertsChange,
+                    onLowBalanceThresholdChange = onLowBalanceThresholdChange,
+                    onRescanReminderChange = onRescanReminderChange,
+                    onRescanIntervalHoursChange = onRescanIntervalHoursChange,
+                    onRequestPermissionClick = onRequestOrOpenNotificationPermission,
+                    onSendTestAlertClick = onSendTestAlert,
+                    onSendTestReminderClick = onSendTestReminder,
+                )
             }
-            CardDetailScreen(
-                card = selectedCard,
-                nfcAvailability = uiState.nfcAvailability,
-                snackbarHostState = snackbarHostState,
-                onBack = { onSelectCard(null) },
-                onRescanClick = onOpenScanSheet,
-                onSimulateRescanClick = { onDemoRescanCard(selectedCard.idmHex) },
-                onSaveDetails = { nickname, brand ->
-                    onUpdateCardDetails(selectedCard.idmHex, nickname, brand)
-                },
-                onDeleteCard = { onDeleteCard(selectedCard.idmHex) },
-            )
-        }
 
-        else -> {
-            WalletHomeScreen(
-                savedCards = uiState.savedCards,
-                nfcAvailability = uiState.nfcAvailability,
-                hasNotificationPermission = uiState.hasNotificationPermission,
-                transactionAlertsEnabled = uiState.notificationSettings.transactionAlertsEnabled,
-                snackbarHostState = snackbarHostState,
-                onScanClick = onOpenScanSheet,
-                onDemoClick = { onDemoPresetSelected(DemoCardFactory.DemoPreset.SUICA) },
-                onNfcStatusClick = {
-                    if (uiState.nfcAvailability == NfcAvailability.AVAILABLE_DISABLED) {
-                        onOpenNfcSettings()
-                    } else {
-                        onOpenScanSheet()
-                    }
-                },
-                onOpenSettingsClick = onOpenSettings,
-                onRequestNotificationPermission = onRequestOrOpenNotificationPermission,
-                onCardClick = { card -> onSelectCard(card.idmHex) },
-            )
+            isTwoPane -> {
+                FoldableWalletScreen(
+                    savedCards = uiState.savedCards,
+                    selectedCard = selectedCard,
+                    nfcAvailability = uiState.nfcAvailability,
+                    hasNotificationPermission = uiState.hasNotificationPermission,
+                    transactionAlertsEnabled = uiState.notificationSettings.transactionAlertsEnabled,
+                    snackbarHostState = snackbarHostState,
+                    onSelectCard = { card -> onSelectCard(card.idmHex) },
+                    onScanClick = onOpenScanSheet,
+                    onDemoClick = { onDemoPresetSelected(DemoCardFactory.DemoPreset.SUICA) },
+                    onNfcStatusClick = {
+                        if (uiState.nfcAvailability == NfcAvailability.AVAILABLE_DISABLED) {
+                            onOpenNfcSettings()
+                        } else {
+                            onOpenScanSheet()
+                        }
+                    },
+                    onOpenSettingsClick = onOpenSettings,
+                    onRequestNotificationPermission = onRequestOrOpenNotificationPermission,
+                    onSimulateRescanClick = { card -> onDemoRescanCard(card.idmHex) },
+                    onSaveDetails = { card, nickname, brand ->
+                        onUpdateCardDetails(card.idmHex, nickname, brand)
+                    },
+                    onDeleteCard = { card -> onDeleteCard(card.idmHex) },
+                )
+            }
+
+            selectedCard != null -> {
+                BackHandler(enabled = uiState.savedCards.size > 1) {
+                    onSelectCard(null)
+                }
+                CardDetailScreen(
+                    card = selectedCard,
+                    nfcAvailability = uiState.nfcAvailability,
+                    snackbarHostState = snackbarHostState,
+                    onBack = { onSelectCard(null) },
+                    onRescanClick = onOpenScanSheet,
+                    onSimulateRescanClick = { onDemoRescanCard(selectedCard.idmHex) },
+                    onSaveDetails = { nickname, brand ->
+                        onUpdateCardDetails(selectedCard.idmHex, nickname, brand)
+                    },
+                    onDeleteCard = { onDeleteCard(selectedCard.idmHex) },
+                )
+            }
+
+            else -> {
+                WalletHomeScreen(
+                    savedCards = uiState.savedCards,
+                    nfcAvailability = uiState.nfcAvailability,
+                    hasNotificationPermission = uiState.hasNotificationPermission,
+                    transactionAlertsEnabled = uiState.notificationSettings.transactionAlertsEnabled,
+                    snackbarHostState = snackbarHostState,
+                    onScanClick = onOpenScanSheet,
+                    onDemoClick = { onDemoPresetSelected(DemoCardFactory.DemoPreset.SUICA) },
+                    onNfcStatusClick = {
+                        if (uiState.nfcAvailability == NfcAvailability.AVAILABLE_DISABLED) {
+                            onOpenNfcSettings()
+                        } else {
+                            onOpenScanSheet()
+                        }
+                    },
+                    onOpenSettingsClick = onOpenSettings,
+                    onRequestNotificationPermission = onRequestOrOpenNotificationPermission,
+                    onCardClick = { card -> onSelectCard(card.idmHex) },
+                )
+            }
         }
     }
 

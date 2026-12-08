@@ -14,6 +14,7 @@ import kotlinx.coroutines.withContext
 class CardRepository(
     private val storage: CardStorage,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val onCardsChanged: () -> Unit = {},
 ) {
     private val lock = Any()
     private val _cards = MutableStateFlow(loadSorted())
@@ -68,6 +69,7 @@ class CardRepository(
             val sorted = current.sortedByDescending { it.lastScannedAtEpochMillis }
             storage.saveCards(sorted)
             _cards.value = sorted
+            onCardsChanged()
             saved
         }
     }
@@ -88,6 +90,7 @@ class CardRepository(
             }
             storage.saveCards(updated)
             _cards.value = updated
+            onCardsChanged()
         }
     }
 
@@ -96,6 +99,7 @@ class CardRepository(
             val updated = _cards.value.filterNot { it.idmHex.equals(idmHex, ignoreCase = true) }
             storage.saveCards(updated)
             _cards.value = updated
+            onCardsChanged()
         }
     }
 
