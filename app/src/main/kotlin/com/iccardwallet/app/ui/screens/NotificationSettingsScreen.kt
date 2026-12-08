@@ -268,6 +268,21 @@ fun NotificationSettingsScreen(
                     )
                 }
             }
+
+            item(key = "about_privacy") {
+                OneUiSectionHeader(title = "About & privacy")
+                OneUiGroupCard {
+                    OneUiActionRow(
+                        title = "100% offline local storage",
+                        subtitle = "Version 1.2.0 • No internet permission, ads, analytics, or cloud uploads. Saved cards stay strictly on your device.",
+                    )
+                    OneUiInsetDivider()
+                    OneUiActionRow(
+                        title = "Independent IC card reader",
+                        subtitle = "Not affiliated with or endorsed by JR East (Suica), PASMO Co. (PASMO), JR West (ICOCA), or any other transit operator.",
+                    )
+                }
+            }
         }
     }
 }

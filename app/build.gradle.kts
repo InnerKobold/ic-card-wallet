@@ -3,7 +3,6 @@ import java.util.Properties
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
-  alias(libs.plugins.kotlin.serialization)
 }
 
 val keystorePropertiesFile = rootProject.file("keystore.properties")
@@ -15,17 +14,17 @@ val keystoreProperties = Properties().apply {
 
 android {
   namespace = "com.iccardwallet.app"
-  compileSdk = 37
+  compileSdk = 36
   defaultConfig {
-    applicationId = "com.iccardwallet.app"
+    applicationId = "com.innerkobold.iccardwallet"
     minSdk = 26
-    targetSdk = 37
-    versionCode = 3
-    versionName = "1.1.1"
+    targetSdk = 36
+    versionCode = 4
+    versionName = "1.2.0"
   }
 
   base {
-    archivesName.set("ICCardWallet-v1.1.1")
+    archivesName.set("ICCardWallet-v1.2.0")
   }
 
   signingConfigs {
@@ -105,9 +104,4 @@ dependencies {
   androidTestImplementation(libs.androidx.test.ext.junit)
   androidTestImplementation(libs.androidx.test.runner)
   androidTestImplementation(libs.androidx.test.espresso.core)
-
-  // Navigation
-  implementation(libs.androidx.navigation3.ui)
-  implementation(libs.androidx.navigation3.runtime)
-  implementation(libs.androidx.lifecycle.viewmodel.navigation3)
 }

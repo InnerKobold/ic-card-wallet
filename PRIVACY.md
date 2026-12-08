@@ -1,0 +1,26 @@
+# Privacy Policy — IC Card Wallet
+
+**Effective Date:** December 7, 2026  
+**Package ID:** `com.innerkobold.iccardwallet`
+
+IC Card Wallet is an offline utility app for reading Japanese transit IC cards over NFC FeliCa. Your privacy is built into the architecture of the app:
+
+## 1. No Data Collection or Sharing
+- IC Card Wallet **does not collect, transmit, sell, or share** any personal data, card identifiers, balances, or transaction histories.
+- The app **does not request the `INTERNET` permission** and contains **no analytics, crash trackers, or advertising SDKs**.
+
+## 2. On-Device Storage Only
+- When you scan a card and choose to save it, its card identifier (`IDm`), nickname, selected brand theme, balance, and recent history blocks are stored **strictly on your device** in local app storage (`saved_ic_cards.json` and local `SharedPreferences`).
+- Cloud backup for `saved_ic_cards.json` is explicitly disabled in `backup_rules.xml` and `data_extraction_rules.xml`.
+- Deleting a card in the app or uninstalling the app permanently removes its saved data from your device.
+
+## 3. Permissions Used
+- **NFC (`android.permission.NFC`)**: Used solely while the app is open or a card is tapped to read public unencrypted FeliCa balance and history blocks (System Code `0x0003`, Service `0x090F` / `0x008B`).
+- **Notifications (`android.permission.POST_NOTIFICATIONS`, optional)**: Used only if enabled by you to show local on-device notifications for newly scanned trips, low-balance alerts, or periodic rescan reminders.
+
+## 4. Independent Application Disclaimer
+IC Card Wallet is an independent, unofficial IC card reader and is not affiliated with, sponsored by, or endorsed by JR East (Suica), PASMO Co., Ltd. (PASMO), JR West (ICOCA), JR Central (TOICA), JR Hokkaido (Kitaca), JR Kyushu (SUGOCA), or any other transit operator.
+
+## 5. Contact
+If you have any questions about this Privacy Policy, please open an issue at:  
+https://github.com/InnerKobold/ic-card-wallet/issues

@@ -52,5 +52,10 @@ Then build the R8-minified APK and AAB:
 ```
 
 Outputs are generated at:
-- `app/build/outputs/apk/release/ICCardWallet-v1.1.1-release.apk`
-- `app/build/outputs/bundle/release/ICCardWallet-v1.1.1-release.aab`
+- `app/build/outputs/apk/release/ICCardWallet-v1.2.0-release.apk`
+- `app/build/outputs/bundle/release/ICCardWallet-v1.2.0-release.aab`
+
+## Privacy & Store Listing
+
+- Privacy policy: [PRIVACY.md](PRIVACY.md) (100% offline, no `INTERNET` permission, no data collection).
+- Google Play Console checklist & graphics: [play-store/LISTING.md](play-store/LISTING.md)
