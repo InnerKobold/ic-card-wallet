@@ -17,7 +17,7 @@ An Android app built with Kotlin and Jetpack Compose (styled after Samsung One U
 - **Suica vs PASMO Disambiguation**: Because Suica and PASMO share Kanto region codes (`0`), scanning an unsaved Kanto card asks whether it is a Suica or PASMO card before saving.
 - **Persistent Saved Cards**: Saves scanned cards locally to atomic JSON storage with custom nicknames, selectable card brand themes, and merged/deduplicated transaction history across re-scans.
 - **Customizable Rescan Reminders**: Periodic WorkManager reminders (`6h`, `12h`, `Daily`, `2d`, `3d`, `Weekly`, or custom `1–168h`) so you remember to tap your card before its 20-entry ring buffer rolls over.
-- **GitHub Releases OTA Updates**: Checks GitHub Releases on app launch (and manually in **Settings**) and lets you download and install the latest signed APK or ignore an update version.
+- **GitHub Releases OTA Updates**: Checks GitHub Releases on app launch (and manually in **Settings**) and lets you open the latest signed APK download in your browser or ignore an update version.
 - **Home Screen Widget**: Displays your selected card's balance and last-scanned timestamp right on the home screen, with a live-preview One UI configuration screen to choose the card, toggle brand color vs One UI surface style, and adjust background opacity (`15%–100%`).
 - **Samsung One UI & Foldable Design**: Collapsing headers, `26.dp` grouped blocks on `#F6F6F8` light / true `#000000` AMOLED dark canvases, One UI Blue (`#0381FE` / `#3E91FF`) accents, stylized emerald transit launcher icon, and a two-pane master-detail layout on foldables & tablets (automatically showing single-card details by default).
 - **Demo Scan Mode**: Generates authentic 16-byte FeliCa blocks for preset cards (Suica, PASMO, ICOCA, Welcome Suica, plus an ambiguous Kanto IC card) and simulated trips for testing without physical NFC hardware.
@@ -50,8 +50,8 @@ Then build the R8-minified APK and AAB:
 ```
 
 Outputs are generated at:
-- `app/build/outputs/apk/release/ICCardWallet-v1.3.0-release.apk`
-- `app/build/outputs/bundle/release/ICCardWallet-v1.3.0-release.aab`
+- `app/build/outputs/apk/release/ICCardWallet-v1.3.1-release.apk`
+- `app/build/outputs/bundle/release/ICCardWallet-v1.3.1-release.aab`
 
 ## Privacy
 

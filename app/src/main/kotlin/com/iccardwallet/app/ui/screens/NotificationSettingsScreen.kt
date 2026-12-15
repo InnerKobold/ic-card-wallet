@@ -198,9 +198,7 @@ fun NotificationSettingsScreen(
                     val trailing = when (otaUpdateState) {
                         OtaUpdateUiState.Checking -> "Checking…"
                         is OtaUpdateUiState.UpdateAvailable -> "v${otaUpdateState.release.versionName}"
-                        is OtaUpdateUiState.Downloading -> "Downloading"
-                        is OtaUpdateUiState.ReadyToInstall -> "Install"
-                        else -> "v$currentVersionName"
+                        OtaUpdateUiState.Idle -> "v$currentVersionName"
                     }
                     val subtitle = when {
                         otaUpdateState is OtaUpdateUiState.Checking ->
@@ -208,7 +206,7 @@ fun NotificationSettingsScreen(
                         settings.ignoredUpdateTag != null ->
                             "Syncs with GitHub Releases • Ignored ${settings.ignoredUpdateTag} (tap to check anyway)"
                         else ->
-                            "Checks GitHub Releases for new APK updates"
+                            "Checks GitHub Releases and opens APK downloads in your browser"
                     }
                     OneUiActionRow(
                         title = "Check for updates",

@@ -17,7 +17,7 @@ IC Card Wallet is a privacy-first utility app for reading Japanese transit IC ca
 ## 3. Permissions & Network Usage
 - **NFC (`android.permission.NFC`)**: Used solely while the app is open or a card is tapped to read public unencrypted FeliCa balance and history blocks (System Code `0x0003`, Service `0x090F` / `0x008B`).
 - **Notifications (`android.permission.POST_NOTIFICATIONS`, optional)**: Used only if enabled by you for periodic on-device reminders to rescan your IC card.
-- **Internet (`android.permission.INTERNET`) & App Installs (`android.permission.REQUEST_INSTALL_PACKAGES`)**: Used exclusively to check GitHub Releases (`api.github.com/repos/InnerKobold/ic-card-wallet/releases/latest`) for newer app versions and, if you choose to download an update, fetch and install the signed release APK. No card or device data is transmitted.
+- **Internet (`android.permission.INTERNET`)**: Used exclusively to check GitHub Releases (`api.github.com/repos/InnerKobold/ic-card-wallet/releases/latest`) for newer app versions. When you tap Download on an update prompt, the release APK link opens in your browser. No card or device data is transmitted.
 
 ## 4. Independent Application Disclaimer
 IC Card Wallet is an independent, unofficial IC card reader and is not affiliated with, sponsored by, or endorsed by JR East (Suica), PASMO Co., Ltd. (PASMO), JR West (ICOCA), JR Central (TOICA), JR Hokkaido (Kitaca), JR Kyushu (SUGOCA), or any other transit operator.

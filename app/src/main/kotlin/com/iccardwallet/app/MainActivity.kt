@@ -25,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.iccardwallet.app.data.CardRepository
 import com.iccardwallet.app.data.JsonFileCardStorage
@@ -70,7 +69,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private val otaUpdateClient: GitHubOtaUpdateClient by lazy {
-        GitHubOtaUpdateClient(applicationContext.cacheDir)
+        GitHubOtaUpdateClient()
     }
 
     private val viewModel: WalletViewModel by viewModels {
@@ -84,7 +83,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private var nfcAdapter: NfcAdapter? = null
-    private var pendingInstallApk: File? = null
 
     private val requestNotificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -133,11 +131,8 @@ class MainActivity : ComponentActivity() {
                     onRescanIntervalHoursChange = viewModel::setRescanReminderIntervalHours,
                     onSendTestReminder = viewModel::sendTestRescanReminder,
                     onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
-                    onDownloadUpdate = viewModel::startUpdateDownload,
                     onIgnoreUpdate = viewModel::ignoreAvailableUpdate,
                     onDismissUpdate = viewModel::dismissUpdateDialog,
-                    onCancelUpdateDownload = viewModel::cancelUpdateDownload,
-                    onInstallApk = ::installApk,
                     onOpenUrl = ::openUrl,
                     onConsumeSnackbar = viewModel::consumeSnackbar,
                 )
@@ -158,11 +153,6 @@ class MainActivity : ComponentActivity() {
                     null,
                 )
             }
-        }
-        val queuedApk = pendingInstallApk
-        if (queuedApk != null && packageManager.canRequestPackageInstalls()) {
-            pendingInstallApk = null
-            installApk(queuedApk)
         }
     }
 
@@ -216,25 +206,6 @@ class MainActivity : ComponentActivity() {
         if (settingsIntent.resolveActivity(packageManager) != null) {
             startActivity(settingsIntent)
         }
-    }
-
-    private fun installApk(apkFile: File) {
-        if (!packageManager.canRequestPackageInstalls()) {
-            pendingInstallApk = apkFile
-            val permIntent = Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:$packageName"),
-            )
-            runCatching { startActivity(permIntent) }
-            return
-        }
-
-        val apkUri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", apkFile)
-        val installIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(apkUri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        runCatching { startActivity(installIntent) }
     }
 
     private fun openUrl(url: String) {
@@ -304,11 +275,8 @@ fun WalletApp(
     onRescanIntervalHoursChange: (Int) -> Unit,
     onSendTestReminder: () -> Unit,
     onCheckForUpdates: () -> Unit,
-    onDownloadUpdate: () -> Unit,
     onIgnoreUpdate: () -> Unit,
     onDismissUpdate: () -> Unit,
-    onCancelUpdateDownload: () -> Unit,
-    onInstallApk: (File) -> Unit,
     onOpenUrl: (String) -> Unit,
     onConsumeSnackbar: () -> Unit,
 ) {
@@ -435,11 +403,11 @@ fun WalletApp(
     OtaUpdateDialog(
         state = uiState.otaUpdateState,
         currentVersionName = uiState.currentVersionName,
-        onDownloadClick = onDownloadUpdate,
+        onDownloadClick = { url ->
+            onOpenUrl(url)
+            onDismissUpdate()
+        },
         onIgnoreClick = onIgnoreUpdate,
         onDismissClick = onDismissUpdate,
-        onCancelDownloadClick = onCancelUpdateDownload,
-        onInstallApkClick = onInstallApk,
-        onOpenReleasePageClick = onOpenUrl,
     )
 }

@@ -26,7 +26,6 @@ import com.iccardwallet.app.update.OtaUpdateClient
 import com.iccardwallet.app.update.OtaUpdateLogic
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -93,8 +92,6 @@ class WalletViewModel(
         )
     )
     val uiState: StateFlow<WalletUiState> = _uiState.asStateFlow()
-
-    private var downloadJob: Job? = null
 
     init {
         reminderScheduler.syncSchedule(_uiState.value.notificationSettings)
@@ -401,9 +398,7 @@ class WalletViewModel(
     }
 
     fun checkForUpdates(manual: Boolean) {
-        if (_uiState.value.otaUpdateState is OtaUpdateUiState.Checking ||
-            _uiState.value.otaUpdateState is OtaUpdateUiState.Downloading
-        ) {
+        if (_uiState.value.otaUpdateState is OtaUpdateUiState.Checking) {
             return
         }
         _uiState.update { it.copy(otaUpdateState = OtaUpdateUiState.Checking) }
@@ -442,10 +437,7 @@ class WalletViewModel(
     }
 
     fun ignoreAvailableUpdate() {
-        val state = _uiState.value.otaUpdateState
-        val release = (state as? OtaUpdateUiState.UpdateAvailable)?.release
-            ?: (state as? OtaUpdateUiState.Error)?.release
-            ?: return
+        val release = (_uiState.value.otaUpdateState as? OtaUpdateUiState.UpdateAvailable)?.release ?: return
         updateSettings { it.copy(ignoredUpdateTag = release.tagName) }
         _uiState.update {
             it.copy(
@@ -456,55 +448,6 @@ class WalletViewModel(
     }
 
     fun dismissUpdateDialog() {
-        _uiState.update { it.copy(otaUpdateState = OtaUpdateUiState.Idle) }
-    }
-
-    fun startUpdateDownload() {
-        val state = _uiState.value.otaUpdateState
-        val release = (state as? OtaUpdateUiState.UpdateAvailable)?.release
-            ?: (state as? OtaUpdateUiState.Error)?.release
-            ?: return
-        val downloadUrl = release.apkDownloadUrl ?: return
-        val fileName = release.apkFileName ?: "ICCardWallet-${release.tagName}.apk"
-
-        downloadJob?.cancel()
-        _uiState.update {
-            it.copy(otaUpdateState = OtaUpdateUiState.Downloading(release, progressPercent = 0))
-        }
-        downloadJob = viewModelScope.launch {
-            val result = otaUpdateClient.downloadApk(
-                url = downloadUrl,
-                fileName = fileName,
-                onProgress = { pct ->
-                    _uiState.update { cur ->
-                        if (cur.otaUpdateState is OtaUpdateUiState.Downloading) {
-                            cur.copy(otaUpdateState = OtaUpdateUiState.Downloading(release, pct))
-                        } else {
-                            cur
-                        }
-                    }
-                },
-            )
-            result.onSuccess { file ->
-                _uiState.update {
-                    it.copy(otaUpdateState = OtaUpdateUiState.ReadyToInstall(release, file))
-                }
-            }.onFailure { err ->
-                _uiState.update {
-                    it.copy(
-                        otaUpdateState = OtaUpdateUiState.Error(
-                            message = err.localizedMessage ?: "Failed to download APK",
-                            release = release,
-                        )
-                    )
-                }
-            }
-        }
-    }
-
-    fun cancelUpdateDownload() {
-        downloadJob?.cancel()
-        downloadJob = null
         _uiState.update { it.copy(otaUpdateState = OtaUpdateUiState.Idle) }
     }
 

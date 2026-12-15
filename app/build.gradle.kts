@@ -19,12 +19,12 @@ android {
     applicationId = "com.innerkobold.iccardwallet"
     minSdk = 26
     targetSdk = 36
-    versionCode = 5
-    versionName = "1.3.0"
+    versionCode = 6
+    versionName = "1.3.1"
   }
 
   base {
-    archivesName.set("ICCardWallet-v1.3.0")
+    archivesName.set("ICCardWallet-v1.3.1")
   }
 
   signingConfigs {
