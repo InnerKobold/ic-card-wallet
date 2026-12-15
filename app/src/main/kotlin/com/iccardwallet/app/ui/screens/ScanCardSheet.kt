@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,9 +27,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.Contactless
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,11 +49,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.iccardwallet.app.model.IcCardBrand
 import com.iccardwallet.app.nfc.DemoCardFactory
 import com.iccardwallet.app.ui.NfcAvailability
@@ -62,6 +67,7 @@ import com.iccardwallet.app.ui.components.OneUiPillButton
 import com.iccardwallet.app.ui.components.OneUiSecondaryPillButton
 import com.iccardwallet.app.ui.components.TransactionRow
 import com.iccardwallet.app.ui.components.formatSignedYen
+import com.iccardwallet.app.ui.components.formatYen
 import com.iccardwallet.app.ui.theme.ICCardWalletTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -72,6 +78,7 @@ fun ScanCardSheet(
     onDismiss: () -> Unit,
     onOpenNfcSettings: () -> Unit,
     onDemoPresetSelected: (DemoCardFactory.DemoPreset) -> Unit,
+    onKantoBrandChosen: (IcCardBrand) -> Unit,
     onDraftNicknameChange: (String) -> Unit,
     onDraftBrandChange: (IcCardBrand) -> Unit,
     onSaveCard: () -> Unit,
@@ -90,6 +97,7 @@ fun ScanCardSheet(
             nfcAvailability = nfcAvailability,
             onOpenNfcSettings = onOpenNfcSettings,
             onDemoPresetSelected = onDemoPresetSelected,
+            onKantoBrandChosen = onKantoBrandChosen,
             onDraftNicknameChange = onDraftNicknameChange,
             onDraftBrandChange = onDraftBrandChange,
             onSaveCard = onSaveCard,
@@ -104,6 +112,7 @@ fun ScanCardSheetContent(
     nfcAvailability: NfcAvailability,
     onOpenNfcSettings: () -> Unit,
     onDemoPresetSelected: (DemoCardFactory.DemoPreset) -> Unit,
+    onKantoBrandChosen: (IcCardBrand) -> Unit,
     onDraftNicknameChange: (String) -> Unit,
     onDraftBrandChange: (IcCardBrand) -> Unit,
     onSaveCard: () -> Unit,
@@ -129,6 +138,13 @@ fun ScanCardSheetContent(
             }
             is ScanUiState.Reading -> {
                 ReadingContent()
+            }
+            is ScanUiState.ChooseKantoBrand -> {
+                ChooseKantoBrandContent(
+                    state = scanState,
+                    onKantoBrandChosen = onKantoBrandChosen,
+                    onScanAnother = onScanAnother,
+                )
             }
             is ScanUiState.Scanned -> {
                 ScannedContent(
@@ -207,7 +223,7 @@ private fun ListeningContent(
                 NfcAvailability.AVAILABLE_DISABLED ->
                     "Enable NFC in Settings to read a physical IC card, or pick a Demo Card below to test."
                 NfcAvailability.UNAVAILABLE ->
-                    "NFC hardware was not detected on this device or emulator. Pick a Demo Card below to test scanning and alerts."
+                    "NFC hardware was not detected on this device or emulator. Pick a Demo Card below to test scanning."
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -290,6 +306,172 @@ private fun ReadingContent() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ChooseKantoBrandContent(
+    state: ScanUiState.ChooseKantoBrand,
+    onKantoBrandChosen: (IcCardBrand) -> Unit,
+    onScanAnother: () -> Unit,
+) {
+    val scanned = state.scannedCard
+    val cleanIdm = scanned.idmHex.uppercase()
+    val masked = if (cleanIdm.length >= 12) "${cleanIdm.take(4)} •••• ${cleanIdm.takeLast(4)}" else cleanIdm
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            shape = RoundedCornerShape(22.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = "Kanto IC Card Detected",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = formatYen(scanned.balanceYen),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = masked,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        Text(
+            text = "Is this a Suica or PASMO card?",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+        )
+
+        Text(
+            text = "Suica and PASMO use the same Kanto region codes on the NFC chip. Choose which card you scanned:",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            BrandChoiceTile(
+                brand = IcCardBrand.SUICA,
+                subtitle = "JR East",
+                onClick = { onKantoBrandChosen(IcCardBrand.SUICA) },
+                modifier = Modifier.weight(1f),
+            )
+            BrandChoiceTile(
+                brand = IcCardBrand.PASMO,
+                subtitle = "Metro / Private",
+                onClick = { onKantoBrandChosen(IcCardBrand.PASMO) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            AssistChip(
+                onClick = { onKantoBrandChosen(IcCardBrand.WELCOME_SUICA) },
+                shape = RoundedCornerShape(50),
+                leadingIcon = {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(Color(IcCardBrand.WELCOME_SUICA.primaryColorHex))
+                    )
+                },
+                label = { Text("Welcome Suica") },
+            )
+            AssistChip(
+                onClick = { onKantoBrandChosen(IcCardBrand.OTHER) },
+                shape = RoundedCornerShape(50),
+                leadingIcon = {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(Color(IcCardBrand.OTHER.primaryColorHex))
+                    )
+                },
+                label = { Text("Other IC card") },
+            )
+        }
+
+        OneUiSecondaryPillButton(
+            text = "Scan another",
+            onClick = onScanAnother,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun BrandChoiceTile(
+    brand: IcCardBrand,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val primary = Color(brand.primaryColorHex)
+    val secondary = Color(brand.secondaryColorHex)
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(22.dp),
+        color = Color.Transparent,
+        modifier = modifier.height(104.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Brush.linearGradient(listOf(primary, secondary)))
+                .padding(16.dp),
+        ) {
+            Column(
+                modifier = Modifier.align(Alignment.BottomStart),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = brand.displayName,
+                    color = Color.White,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "${brand.japaneseName} • $subtitle",
+                    color = Color.White.copy(alpha = 0.88f),
+                    fontSize = 12.sp,
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.Contactless,
+                contentDescription = null,
+                tint = Color.White.copy(alpha = 0.85f),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(22.dp),
+            )
+        }
+    }
+}
+
 @Composable
 private fun ScannedContent(
     state: ScanUiState.Scanned,
@@ -323,11 +505,8 @@ private fun ScannedContent(
             } else {
                 append("Matches \"${state.existingCard.nickname}\" • No new activity")
             }
-            if (state.alreadySavedAndNotified) {
+            if (state.alreadySaved) {
                 append(" • Saved")
-            }
-            if (state.notificationCountSent > 0) {
-                append(" & Alert sent")
             }
         }
 
@@ -342,7 +521,7 @@ private fun ScannedContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.NotificationsActive,
+                    imageVector = Icons.Rounded.CheckCircleOutline,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.size(18.dp),
@@ -428,11 +607,11 @@ private fun ScannedContent(
         )
         OneUiPillButton(
             text = when {
-                state.alreadySavedAndNotified -> "Done"
+                state.alreadySaved -> "Done"
                 state.existingCard != null -> "Update card"
                 else -> "Save to wallet"
             },
-            icon = if (state.alreadySavedAndNotified) Icons.Rounded.Check else Icons.Rounded.BookmarkAdd,
+            icon = if (state.alreadySaved) Icons.Rounded.Check else Icons.Rounded.BookmarkAdd,
             onClick = onSaveCard,
             modifier = Modifier.weight(1.3f),
         )
@@ -506,13 +685,15 @@ private fun ErrorContent(
 
 @Preview(showBackground = true)
 @Composable
-private fun OneUiScanSheetListeningPreview() {
+private fun OneUiScanSheetChooseKantoPreview() {
+    val scanned = DemoCardFactory.createDemoScan(DemoCardFactory.DemoPreset.KANTO_AMBIGUOUS)
     ICCardWalletTheme {
         ScanCardSheetContent(
-            scanState = ScanUiState.Listening,
+            scanState = ScanUiState.ChooseKantoBrand(scanned),
             nfcAvailability = NfcAvailability.AVAILABLE_ENABLED,
             onOpenNfcSettings = {},
             onDemoPresetSelected = {},
+            onKantoBrandChosen = {},
             onDraftNicknameChange = {},
             onDraftBrandChange = {},
             onSaveCard = {},
@@ -536,6 +717,7 @@ private fun OneUiScanSheetScannedPreview() {
             nfcAvailability = NfcAvailability.AVAILABLE_ENABLED,
             onOpenNfcSettings = {},
             onDemoPresetSelected = {},
+            onKantoBrandChosen = {},
             onDraftNicknameChange = {},
             onDraftBrandChange = {},
             onSaveCard = {},

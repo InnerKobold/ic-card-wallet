@@ -59,7 +59,7 @@ fun WalletHomeScreen(
     savedCards: List<SavedIcCard>,
     nfcAvailability: NfcAvailability,
     hasNotificationPermission: Boolean,
-    transactionAlertsEnabled: Boolean,
+    rescanReminderEnabled: Boolean,
     snackbarHostState: SnackbarHostState,
     onScanClick: () -> Unit,
     onDemoClick: () -> Unit,
@@ -83,11 +83,11 @@ fun WalletHomeScreen(
                 IconButton(onClick = onOpenSettingsClick) {
                     Icon(
                         imageVector = Icons.Rounded.Settings,
-                        contentDescription = "Alerts & scanning settings",
+                        contentDescription = "Settings",
                         tint = MaterialTheme.colorScheme.onBackground,
                     )
                 }
-                if (!hasNotificationPermission && transactionAlertsEnabled) {
+                if (!hasNotificationPermission && rescanReminderEnabled) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -115,12 +115,12 @@ fun WalletHomeScreen(
                 bottom = scaffoldPadding.calculateBottomPadding() + 12.dp,
             ),
         ) {
-            if (!hasNotificationPermission && transactionAlertsEnabled) {
+            if (!hasNotificationPermission && rescanReminderEnabled) {
                 item(key = "notif_permission_banner") {
                     OneUiGroupCard(modifier = Modifier.padding(bottom = 8.dp)) {
                         OneUiActionRow(
-                            title = "Turn on transaction alerts",
-                            subtitle = "Allow notifications so scans show bank-style charge alerts",
+                            title = "Turn on reminder notifications",
+                            subtitle = "Allow notifications for periodic rescan reminders",
                             trailingText = "Allow",
                             leadingIcon = Icons.Rounded.NotificationsActive,
                             onClick = onRequestNotificationPermission,
@@ -142,11 +142,11 @@ fun WalletHomeScreen(
                     OneUiSectionHeader(title = "Preferences")
                     OneUiGroupCard {
                         OneUiActionRow(
-                            title = "Alerts & scanning",
-                            subtitle = if (transactionAlertsEnabled) {
-                                "Bank-style alerts enabled on card scan"
+                            title = "Reminders & updates",
+                            subtitle = if (rescanReminderEnabled) {
+                                "Periodic rescan reminders enabled"
                             } else {
-                                "Transaction alerts paused"
+                                "Rescan reminders, auto-save & app updates"
                             },
                             leadingIcon = Icons.Rounded.NotificationsNone,
                             showChevron = true,
@@ -195,11 +195,11 @@ fun WalletHomeScreen(
                         OneUiInsetDivider(startIndent = 72.dp)
 
                         OneUiActionRow(
-                            title = "Alerts & scanning",
-                            subtitle = if (transactionAlertsEnabled) {
-                                "Notify on every detected fare or top-up"
+                            title = "Reminders & updates",
+                            subtitle = if (rescanReminderEnabled) {
+                                "Periodic rescan reminders enabled"
                             } else {
-                                "Transaction alerts off"
+                                "Rescan reminders, auto-save & app updates"
                             },
                             leadingIcon = Icons.Rounded.NotificationsActive,
                             showChevron = true,
@@ -367,7 +367,7 @@ private fun OneUiHomeEmptyPreview() {
             savedCards = emptyList(),
             nfcAvailability = NfcAvailability.AVAILABLE_ENABLED,
             hasNotificationPermission = false,
-            transactionAlertsEnabled = true,
+            rescanReminderEnabled = true,
             snackbarHostState = SnackbarHostState(),
             onScanClick = {},
             onDemoClick = {},
@@ -413,7 +413,7 @@ private fun OneUiHomePopulatedDarkPreview() {
             savedCards = cards,
             nfcAvailability = NfcAvailability.AVAILABLE_ENABLED,
             hasNotificationPermission = true,
-            transactionAlertsEnabled = true,
+            rescanReminderEnabled = true,
             snackbarHostState = SnackbarHostState(),
             onScanClick = {},
             onDemoClick = {},

@@ -4,6 +4,7 @@ import android.nfc.Tag
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.iccardwallet.app.BuildConfig
 import com.iccardwallet.app.data.CardRepository
 import com.iccardwallet.app.data.InMemoryNotificationSettingsStore
 import com.iccardwallet.app.data.NotificationSettings
@@ -19,9 +20,13 @@ import com.iccardwallet.app.notifications.NoOpCardAlertNotifier
 import com.iccardwallet.app.notifications.NoOpReminderScheduler
 import com.iccardwallet.app.notifications.ReminderScheduler
 import com.iccardwallet.app.notifications.RescanReminderLogic
-import com.iccardwallet.app.notifications.TransactionDiff
+import com.iccardwallet.app.ui.components.OtaUpdateUiState
+import com.iccardwallet.app.update.NoOpOtaUpdateClient
+import com.iccardwallet.app.update.OtaUpdateClient
+import com.iccardwallet.app.update.OtaUpdateLogic
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,14 +43,14 @@ enum class NfcAvailability {
 sealed interface ScanUiState {
     data object Listening : ScanUiState
     data object Reading : ScanUiState
+    data class ChooseKantoBrand(val scannedCard: ScannedIcCard) : ScanUiState
     data class Scanned(
         val scannedCard: ScannedIcCard,
         val existingCard: SavedIcCard?,
         val draftNickname: String,
         val draftBrand: IcCardBrand,
         val newTransactions: List<IcTransaction> = emptyList(),
-        val alreadySavedAndNotified: Boolean = false,
-        val notificationCountSent: Int = 0,
+        val alreadySaved: Boolean = false,
     ) : ScanUiState
     data class Error(val message: String) : ScanUiState
 }
@@ -59,6 +64,8 @@ data class WalletUiState(
     val scanState: ScanUiState = ScanUiState.Listening,
     val notificationSettings: NotificationSettings = NotificationSettings(),
     val hasNotificationPermission: Boolean = true,
+    val otaUpdateState: OtaUpdateUiState = OtaUpdateUiState.Idle,
+    val currentVersionName: String = BuildConfig.VERSION_NAME,
     val snackbarMessage: String? = null,
 ) {
     val selectedCard: SavedIcCard?
@@ -72,6 +79,8 @@ class WalletViewModel(
     private val settingsStore: NotificationSettingsStore = InMemoryNotificationSettingsStore(),
     private val notifier: CardAlertNotifier = NoOpCardAlertNotifier(),
     private val reminderScheduler: ReminderScheduler = NoOpReminderScheduler(),
+    private val otaUpdateClient: OtaUpdateClient = NoOpOtaUpdateClient(),
+    private val currentVersionName: String = BuildConfig.VERSION_NAME,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
 
@@ -80,9 +89,12 @@ class WalletViewModel(
             savedCards = repository.cards.value,
             selectedCardIdm = repository.cards.value.singleOrNull()?.idmHex,
             notificationSettings = settingsStore.load(),
+            currentVersionName = currentVersionName,
         )
     )
     val uiState: StateFlow<WalletUiState> = _uiState.asStateFlow()
+
+    private var downloadJob: Job? = null
 
     init {
         reminderScheduler.syncSchedule(_uiState.value.notificationSettings)
@@ -104,6 +116,7 @@ class WalletViewModel(
                 }
             }
         }
+        checkForUpdates(manual = false)
     }
 
     fun updateNfcAvailability(availability: NfcAvailability) {
@@ -164,7 +177,9 @@ class WalletViewModel(
                 NfcFelicaReader.readTag(tag)
             }
             when (result) {
-                is NfcFelicaReader.NfcReadResult.Success -> presentScannedCard(result.card)
+                is NfcFelicaReader.NfcReadResult.Success -> {
+                    presentScannedCard(result.card, askIfKanto = true)
+                }
                 is NfcFelicaReader.NfcReadResult.NotTransitIcCard -> {
                     _uiState.update { it.copy(scanState = ScanUiState.Error(result.reason)) }
                 }
@@ -178,26 +193,43 @@ class WalletViewModel(
     fun onDemoPresetSelected(preset: DemoCardFactory.DemoPreset) {
         val scanned = DemoCardFactory.createDemoScan(preset)
         _uiState.update { it.copy(isScanSheetOpen = true) }
-        presentScannedCard(scanned, defaultNicknameOverride = preset.defaultNickname)
+        val askIfKanto = preset == DemoCardFactory.DemoPreset.KANTO_AMBIGUOUS
+        presentScannedCard(
+            scanned = scanned,
+            defaultNicknameOverride = if (askIfKanto) null else preset.defaultNickname,
+            askIfKanto = askIfKanto,
+        )
     }
 
     fun onDemoRescanCard(idmHex: String) {
         val existing = repository.findByIdm(idmHex) ?: return
         val scanned = DemoCardFactory.simulateUpdatedScan(existing)
         _uiState.update { it.copy(isScanSheetOpen = true) }
-        presentScannedCard(scanned)
+        presentScannedCard(scanned = scanned, askIfKanto = false)
     }
 
     private fun presentScannedCard(
         scanned: ScannedIcCard,
         defaultNicknameOverride: String? = null,
+        askIfKanto: Boolean = true,
     ) {
         val existing = repository.findByIdm(scanned.idmHex)
+        // Kanto region (0) is shared by Suica and PASMO — ask the user which card it is when first scanning.
+        if (existing == null && askIfKanto && scanned.regionCode == 0) {
+            _uiState.update {
+                it.copy(
+                    isScanSheetOpen = true,
+                    scanState = ScanUiState.ChooseKantoBrand(scannedCard = scanned),
+                )
+            }
+            return
+        }
+
         val draftBrand = existing?.brand ?: scanned.suggestedBrand
         val draftNickname = existing?.nickname
             ?: defaultNicknameOverride
             ?: draftBrand.displayName
-        val newTransactions = TransactionDiff.findNewTransactions(existing, scanned)
+        val newTransactions = findNewTransactions(existing, scanned)
         val settings = _uiState.value.notificationSettings
 
         if (existing != null && settings.autoSaveOnKnownCardScan) {
@@ -207,15 +239,6 @@ class WalletViewModel(
                     nickname = existing.nickname,
                     brand = existing.brand,
                 )
-                val plan = TransactionDiff.buildNotificationPlan(
-                    cardIdmHex = updated.idmHex,
-                    cardNickname = updated.nickname,
-                    previousBalanceYen = existing.balanceYen,
-                    newBalanceYen = scanned.balanceYen,
-                    newTransactions = newTransactions,
-                    settings = settings,
-                )
-                val sentCount = notifier.notifyPlan(plan)
                 _uiState.update {
                     it.copy(
                         isScanSheetOpen = true,
@@ -225,8 +248,7 @@ class WalletViewModel(
                             draftNickname = updated.nickname,
                             draftBrand = updated.brand,
                             newTransactions = newTransactions,
-                            alreadySavedAndNotified = true,
-                            notificationCountSent = sentCount,
+                            alreadySaved = true,
                         ),
                     )
                 }
@@ -241,11 +263,26 @@ class WalletViewModel(
                         draftNickname = draftNickname,
                         draftBrand = draftBrand,
                         newTransactions = newTransactions,
-                        alreadySavedAndNotified = false,
-                        notificationCountSent = 0,
+                        alreadySaved = false,
                     ),
                 )
             }
+        }
+    }
+
+    fun onKantoBrandChosen(brand: IcCardBrand) {
+        val current = _uiState.value.scanState as? ScanUiState.ChooseKantoBrand ?: return
+        _uiState.update {
+            it.copy(
+                scanState = ScanUiState.Scanned(
+                    scannedCard = current.scannedCard,
+                    existingCard = null,
+                    draftNickname = brand.displayName,
+                    draftBrand = brand,
+                    newTransactions = emptyList(),
+                    alreadySaved = false,
+                )
+            )
         }
     }
 
@@ -273,7 +310,7 @@ class WalletViewModel(
     fun saveCurrentScannedCard() {
         val current = _uiState.value.scanState as? ScanUiState.Scanned ?: return
         viewModelScope.launch {
-            if (current.alreadySavedAndNotified) {
+            if (current.alreadySaved) {
                 val cleanNick = current.draftNickname.trim().ifEmpty { current.draftBrand.displayName }
                 val existing = current.existingCard
                 if (existing != null && (cleanNick != existing.nickname || current.draftBrand != existing.brand)) {
@@ -300,15 +337,6 @@ class WalletViewModel(
                 nickname = current.draftNickname,
                 brand = current.draftBrand,
             )
-            val plan = TransactionDiff.buildNotificationPlan(
-                cardIdmHex = saved.idmHex,
-                cardNickname = saved.nickname,
-                previousBalanceYen = current.existingCard?.balanceYen,
-                newBalanceYen = current.scannedCard.balanceYen,
-                newTransactions = current.newTransactions,
-                settings = _uiState.value.notificationSettings,
-            )
-            notifier.notifyPlan(plan)
 
             _uiState.update {
                 it.copy(
@@ -344,20 +372,8 @@ class WalletViewModel(
         }
     }
 
-    fun setTransactionAlertsEnabled(enabled: Boolean) {
-        updateSettings { it.copy(transactionAlertsEnabled = enabled) }
-    }
-
     fun setAutoSaveOnKnownCardScan(enabled: Boolean) {
         updateSettings { it.copy(autoSaveOnKnownCardScan = enabled) }
-    }
-
-    fun setLowBalanceAlertsEnabled(enabled: Boolean) {
-        updateSettings { it.copy(lowBalanceAlertsEnabled = enabled) }
-    }
-
-    fun setLowBalanceThreshold(thresholdYen: Int) {
-        updateSettings { it.copy(lowBalanceThresholdYen = thresholdYen) }
     }
 
     fun setRescanReminderEnabled(enabled: Boolean) {
@@ -369,19 +385,6 @@ class WalletViewModel(
         val clamped = RescanReminderLogic.clampReminderHours(hours)
         val next = updateSettings { it.copy(rescanReminderIntervalHours = clamped) }
         reminderScheduler.syncSchedule(next)
-    }
-
-    fun sendTestAlert() {
-        val sent = notifier.sendTestTransactionAlert()
-        _uiState.update {
-            it.copy(
-                snackbarMessage = if (sent) {
-                    "Test transaction notification sent"
-                } else {
-                    "Enable notification permission to receive alerts"
-                }
-            )
-        }
     }
 
     fun sendTestRescanReminder() {
@@ -397,6 +400,127 @@ class WalletViewModel(
         }
     }
 
+    fun checkForUpdates(manual: Boolean) {
+        if (_uiState.value.otaUpdateState is OtaUpdateUiState.Checking ||
+            _uiState.value.otaUpdateState is OtaUpdateUiState.Downloading
+        ) {
+            return
+        }
+        _uiState.update { it.copy(otaUpdateState = OtaUpdateUiState.Checking) }
+        viewModelScope.launch {
+            val result = otaUpdateClient.fetchLatestRelease()
+            result.onSuccess { release ->
+                val isNewer = OtaUpdateLogic.isNewerVersion(currentVersionName, release.versionName)
+                val ignoredTag = _uiState.value.notificationSettings.ignoredUpdateTag
+                if (!isNewer) {
+                    _uiState.update {
+                        it.copy(
+                            otaUpdateState = OtaUpdateUiState.Idle,
+                            snackbarMessage = if (manual) "You're up to date (v$currentVersionName)" else it.snackbarMessage,
+                        )
+                    }
+                } else if (!manual && release.tagName.equals(ignoredTag, ignoreCase = true)) {
+                    _uiState.update { it.copy(otaUpdateState = OtaUpdateUiState.Idle) }
+                } else {
+                    _uiState.update {
+                        it.copy(otaUpdateState = OtaUpdateUiState.UpdateAvailable(release))
+                    }
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        otaUpdateState = OtaUpdateUiState.Idle,
+                        snackbarMessage = if (manual) {
+                            "Update check failed: ${err.localizedMessage ?: "Network unavailable"}"
+                        } else {
+                            it.snackbarMessage
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    fun ignoreAvailableUpdate() {
+        val state = _uiState.value.otaUpdateState
+        val release = (state as? OtaUpdateUiState.UpdateAvailable)?.release
+            ?: (state as? OtaUpdateUiState.Error)?.release
+            ?: return
+        updateSettings { it.copy(ignoredUpdateTag = release.tagName) }
+        _uiState.update {
+            it.copy(
+                otaUpdateState = OtaUpdateUiState.Idle,
+                snackbarMessage = "Ignored ${release.tagName}. You can still check in Settings.",
+            )
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        _uiState.update { it.copy(otaUpdateState = OtaUpdateUiState.Idle) }
+    }
+
+    fun startUpdateDownload() {
+        val state = _uiState.value.otaUpdateState
+        val release = (state as? OtaUpdateUiState.UpdateAvailable)?.release
+            ?: (state as? OtaUpdateUiState.Error)?.release
+            ?: return
+        val downloadUrl = release.apkDownloadUrl ?: return
+        val fileName = release.apkFileName ?: "ICCardWallet-${release.tagName}.apk"
+
+        downloadJob?.cancel()
+        _uiState.update {
+            it.copy(otaUpdateState = OtaUpdateUiState.Downloading(release, progressPercent = 0))
+        }
+        downloadJob = viewModelScope.launch {
+            val result = otaUpdateClient.downloadApk(
+                url = downloadUrl,
+                fileName = fileName,
+                onProgress = { pct ->
+                    _uiState.update { cur ->
+                        if (cur.otaUpdateState is OtaUpdateUiState.Downloading) {
+                            cur.copy(otaUpdateState = OtaUpdateUiState.Downloading(release, pct))
+                        } else {
+                            cur
+                        }
+                    }
+                },
+            )
+            result.onSuccess { file ->
+                _uiState.update {
+                    it.copy(otaUpdateState = OtaUpdateUiState.ReadyToInstall(release, file))
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        otaUpdateState = OtaUpdateUiState.Error(
+                            message = err.localizedMessage ?: "Failed to download APK",
+                            release = release,
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        downloadJob?.cancel()
+        downloadJob = null
+        _uiState.update { it.copy(otaUpdateState = OtaUpdateUiState.Idle) }
+    }
+
+    private fun findNewTransactions(
+        existing: SavedIcCard?,
+        incoming: ScannedIcCard,
+    ): List<IcTransaction> {
+        if (existing == null) return emptyList()
+        val known = existing.transactions.mapTo(HashSet()) {
+            Triple(it.sequenceNumber, it.dateIso, it.balanceYen)
+        }
+        return incoming.transactions.filter { tx ->
+            Triple(tx.sequenceNumber, tx.dateIso, tx.balanceYen) !in known
+        }
+    }
+
     private fun updateSettings(transform: (NotificationSettings) -> NotificationSettings): NotificationSettings {
         val next = transform(_uiState.value.notificationSettings)
         settingsStore.save(next)
@@ -409,6 +533,7 @@ class WalletViewModel(
         private val settingsStore: NotificationSettingsStore,
         private val notifier: CardAlertNotifier,
         private val reminderScheduler: ReminderScheduler,
+        private val otaUpdateClient: OtaUpdateClient,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -418,6 +543,7 @@ class WalletViewModel(
                     settingsStore = settingsStore,
                     notifier = notifier,
                     reminderScheduler = reminderScheduler,
+                    otaUpdateClient = otaUpdateClient,
                 ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

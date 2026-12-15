@@ -1,6 +1,8 @@
 package com.iccardwallet.app.notifications
 
 import com.iccardwallet.app.model.SavedIcCard
+import java.text.NumberFormat
+import java.util.Locale
 
 data class RescanReminderMessage(
     val title: String,
@@ -47,7 +49,7 @@ object RescanReminderLogic {
         if (cards.size == 1) {
             val card = cards.first()
             val rel = formatRelativeTimeForNotification(card.lastScannedAtEpochMillis, nowMillis)
-            val balanceText = TransactionDiff.formatYenPlain(card.balanceYen)
+            val balanceText = formatYenPlain(card.balanceYen)
             return RescanReminderMessage(
                 title = "Scan ${card.nickname} to update balance",
                 body = "Last scanned $rel ($balanceText). Tap to log recent trips.",
@@ -60,6 +62,11 @@ object RescanReminderLogic {
             title = "Time to scan your IC cards",
             body = "${cards.size} saved cards • ${oldest.nickname} last scanned $rel. Tap to update balances.",
         )
+    }
+
+    private fun formatYenPlain(amount: Int): String {
+        val formatter = NumberFormat.getIntegerInstance(Locale.US)
+        return "¥${formatter.format(amount)}"
     }
 
     private fun formatRelativeTimeForNotification(epochMillis: Long, nowMillis: Long): String {

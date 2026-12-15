@@ -3,6 +3,7 @@ package com.iccardwallet.app
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.nfc.NfcAdapter
 import android.nfc.Tag
 import android.os.Build
@@ -24,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.iccardwallet.app.data.CardRepository
 import com.iccardwallet.app.data.JsonFileCardStorage
@@ -35,12 +37,14 @@ import com.iccardwallet.app.notifications.WorkManagerReminderScheduler
 import com.iccardwallet.app.ui.NfcAvailability
 import com.iccardwallet.app.ui.WalletUiState
 import com.iccardwallet.app.ui.WalletViewModel
+import com.iccardwallet.app.ui.components.OtaUpdateDialog
 import com.iccardwallet.app.ui.screens.CardDetailScreen
 import com.iccardwallet.app.ui.screens.FoldableWalletScreen
 import com.iccardwallet.app.ui.screens.NotificationSettingsScreen
 import com.iccardwallet.app.ui.screens.ScanCardSheet
 import com.iccardwallet.app.ui.screens.WalletHomeScreen
 import com.iccardwallet.app.ui.theme.ICCardWalletTheme
+import com.iccardwallet.app.update.GitHubOtaUpdateClient
 import com.iccardwallet.app.widget.IcCardWidgetProvider
 import java.io.File
 
@@ -65,16 +69,22 @@ class MainActivity : ComponentActivity() {
         WorkManagerReminderScheduler(applicationContext)
     }
 
+    private val otaUpdateClient: GitHubOtaUpdateClient by lazy {
+        GitHubOtaUpdateClient(applicationContext.cacheDir)
+    }
+
     private val viewModel: WalletViewModel by viewModels {
         WalletViewModel.Factory(
             repository = repository,
             settingsStore = settingsStore,
             notifier = cardNotifier,
             reminderScheduler = reminderScheduler,
+            otaUpdateClient = otaUpdateClient,
         )
     }
 
     private var nfcAdapter: NfcAdapter? = null
+    private var pendingInstallApk: File? = null
 
     private val requestNotificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -112,19 +122,23 @@ class MainActivity : ComponentActivity() {
                     onRequestOrOpenNotificationPermission = ::requestOrOpenNotificationSettings,
                     onDemoPresetSelected = viewModel::onDemoPresetSelected,
                     onDemoRescanCard = viewModel::onDemoRescanCard,
+                    onKantoBrandChosen = viewModel::onKantoBrandChosen,
                     onDraftNicknameChange = viewModel::onDraftNicknameChange,
                     onDraftBrandChange = viewModel::onDraftBrandChange,
                     onSaveScannedCard = viewModel::saveCurrentScannedCard,
                     onUpdateCardDetails = viewModel::updateCardDetails,
                     onDeleteCard = viewModel::deleteCard,
-                    onTransactionAlertsChange = viewModel::setTransactionAlertsEnabled,
                     onAutoSaveChange = viewModel::setAutoSaveOnKnownCardScan,
-                    onLowBalanceAlertsChange = viewModel::setLowBalanceAlertsEnabled,
-                    onLowBalanceThresholdChange = viewModel::setLowBalanceThreshold,
                     onRescanReminderChange = viewModel::setRescanReminderEnabled,
                     onRescanIntervalHoursChange = viewModel::setRescanReminderIntervalHours,
-                    onSendTestAlert = viewModel::sendTestAlert,
                     onSendTestReminder = viewModel::sendTestRescanReminder,
+                    onCheckForUpdates = { viewModel.checkForUpdates(manual = true) },
+                    onDownloadUpdate = viewModel::startUpdateDownload,
+                    onIgnoreUpdate = viewModel::ignoreAvailableUpdate,
+                    onDismissUpdate = viewModel::dismissUpdateDialog,
+                    onCancelUpdateDownload = viewModel::cancelUpdateDownload,
+                    onInstallApk = ::installApk,
+                    onOpenUrl = ::openUrl,
                     onConsumeSnackbar = viewModel::consumeSnackbar,
                 )
             }
@@ -144,6 +158,11 @@ class MainActivity : ComponentActivity() {
                     null,
                 )
             }
+        }
+        val queuedApk = pendingInstallApk
+        if (queuedApk != null && packageManager.canRequestPackageInstalls()) {
+            pendingInstallApk = null
+            installApk(queuedApk)
         }
     }
 
@@ -199,6 +218,30 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun installApk(apkFile: File) {
+        if (!packageManager.canRequestPackageInstalls()) {
+            pendingInstallApk = apkFile
+            val permIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:$packageName"),
+            )
+            runCatching { startActivity(permIntent) }
+            return
+        }
+
+        val apkUri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", apkFile)
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(apkUri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { startActivity(installIntent) }
+    }
+
+    private fun openUrl(url: String) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        runCatching { startActivity(intent) }
+    }
+
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
 
@@ -250,19 +293,23 @@ fun WalletApp(
     onRequestOrOpenNotificationPermission: () -> Unit,
     onDemoPresetSelected: (DemoCardFactory.DemoPreset) -> Unit,
     onDemoRescanCard: (String) -> Unit,
+    onKantoBrandChosen: (IcCardBrand) -> Unit,
     onDraftNicknameChange: (String) -> Unit,
     onDraftBrandChange: (IcCardBrand) -> Unit,
     onSaveScannedCard: () -> Unit,
     onUpdateCardDetails: (String, String, IcCardBrand) -> Unit,
     onDeleteCard: (String) -> Unit,
-    onTransactionAlertsChange: (Boolean) -> Unit,
     onAutoSaveChange: (Boolean) -> Unit,
-    onLowBalanceAlertsChange: (Boolean) -> Unit,
-    onLowBalanceThresholdChange: (Int) -> Unit,
     onRescanReminderChange: (Boolean) -> Unit,
     onRescanIntervalHoursChange: (Int) -> Unit,
-    onSendTestAlert: () -> Unit,
     onSendTestReminder: () -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onDownloadUpdate: () -> Unit,
+    onIgnoreUpdate: () -> Unit,
+    onDismissUpdate: () -> Unit,
+    onCancelUpdateDownload: () -> Unit,
+    onInstallApk: (File) -> Unit,
+    onOpenUrl: (String) -> Unit,
     onConsumeSnackbar: () -> Unit,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -287,17 +334,16 @@ fun WalletApp(
                 NotificationSettingsScreen(
                     settings = uiState.notificationSettings,
                     hasNotificationPermission = uiState.hasNotificationPermission,
+                    otaUpdateState = uiState.otaUpdateState,
+                    currentVersionName = uiState.currentVersionName,
                     snackbarHostState = snackbarHostState,
                     onBack = onCloseSettings,
-                    onTransactionAlertsChange = onTransactionAlertsChange,
                     onAutoSaveChange = onAutoSaveChange,
-                    onLowBalanceAlertsChange = onLowBalanceAlertsChange,
-                    onLowBalanceThresholdChange = onLowBalanceThresholdChange,
                     onRescanReminderChange = onRescanReminderChange,
                     onRescanIntervalHoursChange = onRescanIntervalHoursChange,
                     onRequestPermissionClick = onRequestOrOpenNotificationPermission,
-                    onSendTestAlertClick = onSendTestAlert,
                     onSendTestReminderClick = onSendTestReminder,
+                    onCheckForUpdatesClick = onCheckForUpdates,
                 )
             }
 
@@ -307,7 +353,7 @@ fun WalletApp(
                     selectedCard = selectedCard,
                     nfcAvailability = uiState.nfcAvailability,
                     hasNotificationPermission = uiState.hasNotificationPermission,
-                    transactionAlertsEnabled = uiState.notificationSettings.transactionAlertsEnabled,
+                    rescanReminderEnabled = uiState.notificationSettings.rescanReminderEnabled,
                     snackbarHostState = snackbarHostState,
                     onSelectCard = { card -> onSelectCard(card.idmHex) },
                     onScanClick = onOpenScanSheet,
@@ -352,7 +398,7 @@ fun WalletApp(
                     savedCards = uiState.savedCards,
                     nfcAvailability = uiState.nfcAvailability,
                     hasNotificationPermission = uiState.hasNotificationPermission,
-                    transactionAlertsEnabled = uiState.notificationSettings.transactionAlertsEnabled,
+                    rescanReminderEnabled = uiState.notificationSettings.rescanReminderEnabled,
                     snackbarHostState = snackbarHostState,
                     onScanClick = onOpenScanSheet,
                     onDemoClick = { onDemoPresetSelected(DemoCardFactory.DemoPreset.SUICA) },
@@ -378,10 +424,22 @@ fun WalletApp(
             onDismiss = onCloseScanSheet,
             onOpenNfcSettings = onOpenNfcSettings,
             onDemoPresetSelected = onDemoPresetSelected,
+            onKantoBrandChosen = onKantoBrandChosen,
             onDraftNicknameChange = onDraftNicknameChange,
             onDraftBrandChange = onDraftBrandChange,
             onSaveCard = onSaveScannedCard,
             onScanAnother = onResetScan,
         )
     }
+
+    OtaUpdateDialog(
+        state = uiState.otaUpdateState,
+        currentVersionName = uiState.currentVersionName,
+        onDownloadClick = onDownloadUpdate,
+        onIgnoreClick = onIgnoreUpdate,
+        onDismissClick = onDismissUpdate,
+        onCancelDownloadClick = onCancelUpdateDownload,
+        onInstallApkClick = onInstallApk,
+        onOpenReleasePageClick = onOpenUrl,
+    )
 }

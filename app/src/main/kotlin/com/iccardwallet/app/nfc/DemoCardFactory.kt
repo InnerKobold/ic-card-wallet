@@ -19,6 +19,7 @@ object DemoCardFactory {
         PASMO("PASMO", "Commuter PASMO", IcCardBrand.PASMO),
         ICOCA("ICOCA", "Osaka ICOCA", IcCardBrand.ICOCA),
         WELCOME_SUICA("Welcome Suica", "Trip Welcome Suica", IcCardBrand.WELCOME_SUICA),
+        KANTO_AMBIGUOUS("Kanto IC (Ask Suica/PASMO)", "Kanto IC", IcCardBrand.SUICA),
     }
 
     fun createDemoScan(
@@ -30,6 +31,7 @@ object DemoCardFactory {
             DemoPreset.PASMO -> buildPasmoScan(scannedAtEpochMillis)
             DemoPreset.ICOCA -> buildIcocaScan(scannedAtEpochMillis)
             DemoPreset.WELCOME_SUICA -> buildWelcomeSuicaScan(scannedAtEpochMillis)
+            DemoPreset.KANTO_AMBIGUOUS -> buildKantoAmbiguousScan(scannedAtEpochMillis)
         }
         return result.copy(suggestedBrand = preset.brand)
     }
@@ -219,6 +221,27 @@ object DemoCardFactory {
             8 to "Acure Vending Machine",
             7 to "Haneda Airport -> Hamamatsucho",
             6 to "Haneda Airport Card Issue",
+        )
+        return FelicaParser.parseCardData(
+            idm = idm,
+            historyBlocks = blocks,
+            scannedAtEpochMillis = timestamp,
+            isDemo = true,
+            locationHintsBySequence = hints,
+        )
+    }
+
+    private fun buildKantoAmbiguousScan(timestamp: Long): ScannedIcCard {
+        val idm = byteArrayOf(0x01, 0x15, 0x07, 0x42, 0x9B.toByte(), 0x11, 0x5E, 0x8C.toByte())
+        val blocks = listOf(
+            encodeHistoryBlock(0x16, 0x01, 2026, 12, 15, 0x25, 0x01, 0x25, 0x10, 1980, 62, 0),
+            encodeRetailBlock(0xC7, 0x46, 2026, 12, 14, 17, 15, 2200, 61, 0),
+            encodeHistoryBlock(0x08, 0x02, 2026, 12, 14, 0x25, 0x01, 0x00, 0x00, 2650, 60, 0),
+        )
+        val hints = mapOf(
+            62 to "Tokyo -> Ikebukuro",
+            61 to "Station Kiosk",
+            60 to "Tokyo Station Charge",
         )
         return FelicaParser.parseCardData(
             idm = idm,

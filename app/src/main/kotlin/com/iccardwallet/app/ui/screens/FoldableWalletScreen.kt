@@ -76,7 +76,7 @@ fun FoldableWalletScreen(
     selectedCard: SavedIcCard?,
     nfcAvailability: NfcAvailability,
     hasNotificationPermission: Boolean,
-    transactionAlertsEnabled: Boolean,
+    rescanReminderEnabled: Boolean,
     snackbarHostState: SnackbarHostState,
     onSelectCard: (SavedIcCard) -> Unit,
     onScanClick: () -> Unit,
@@ -136,11 +136,11 @@ fun FoldableWalletScreen(
                         IconButton(onClick = onOpenSettingsClick) {
                             Icon(
                                 imageVector = Icons.Rounded.Settings,
-                                contentDescription = "Alerts & scanning settings",
+                                contentDescription = "Settings",
                                 tint = MaterialTheme.colorScheme.onBackground,
                             )
                         }
-                        if (!hasNotificationPermission && transactionAlertsEnabled) {
+                        if (!hasNotificationPermission && rescanReminderEnabled) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
@@ -160,12 +160,12 @@ fun FoldableWalletScreen(
                     contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    if (!hasNotificationPermission && transactionAlertsEnabled) {
+                    if (!hasNotificationPermission && rescanReminderEnabled) {
                         item(key = "perm_banner") {
                             OneUiGroupCard {
                                 OneUiActionRow(
-                                    title = "Turn on transaction alerts",
-                                    subtitle = "Allow notifications for scan activity",
+                                    title = "Turn on reminder notifications",
+                                    subtitle = "Allow notifications for periodic rescan reminders",
                                     trailingText = "Allow",
                                     leadingIcon = Icons.Rounded.NotificationsActive,
                                     onClick = onRequestNotificationPermission,
@@ -523,7 +523,7 @@ private fun FoldableWalletPreview() {
             selectedCard = card1,
             nfcAvailability = NfcAvailability.AVAILABLE_ENABLED,
             hasNotificationPermission = true,
-            transactionAlertsEnabled = true,
+            rescanReminderEnabled = true,
             snackbarHostState = SnackbarHostState(),
             onSelectCard = {},
             onScanClick = {},
