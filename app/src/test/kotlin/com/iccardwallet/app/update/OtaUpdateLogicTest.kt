@@ -41,9 +41,9 @@ class OtaUpdateLogicTest {
               "body": "## Notes\n- Added feature",
               "assets": [
                 {
-                  "name": "ICCardWallet-v1.4.0-release.aab",
-                  "size": 4000000,
-                  "browser_download_url": "https://github.com/InnerKobold/ic-card-wallet/releases/download/v1.4.0/ICCardWallet-v1.4.0-release.aab"
+                  "name": "SHA256SUMS.txt",
+                  "size": 128,
+                  "browser_download_url": "https://github.com/InnerKobold/ic-card-wallet/releases/download/v1.4.0/SHA256SUMS.txt"
                 },
                 {
                   "name": "ICCardWallet-v1.4.0-release.apk",
