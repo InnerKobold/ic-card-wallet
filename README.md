@@ -6,6 +6,18 @@ An Android app built with Kotlin and Jetpack Compose (styled after Samsung One U
 
 Grab the latest signed APK from [GitHub Releases](https://github.com/InnerKobold/ic-card-wallet/releases/latest) (`ICCardWallet-v1.3.1-release.apk`).
 
+## Screenshots
+
+<p align="center">
+  <img src="screenshots/main-card.png" alt="Loaded Suica card showing balance and recent transactions" width="280" />
+  &nbsp;&nbsp;
+  <img src="screenshots/homescreen-widget.png" alt="Home screen with active IC Card Wallet balance widget" width="280" />
+</p>
+
+<p align="center">
+  <img src="screenshots/foldable-two-pane.png" alt="Foldable inner display two-column master-detail layout" width="600" />
+</p>
+
 ## Supported Cards
 
 - **JR East**: Suica, Welcome Suica
